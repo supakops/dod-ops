@@ -1,0 +1,48 @@
+diff --git a/dlls/ggrenade.cpp b/dlls/ggrenade.cpp
+index c26a6ea..28e8e95 100644
+--- a/dlls/ggrenade.cpp
++++ b/dlls/ggrenade.cpp
+@@ -623,6 +623,7 @@ CGrenade *CGrenade::ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vec
+ CGrenade *CGrenade::ShootPickup( entvars_t *pevOwner, Vector vecStart, Vector vecVelocity, float time, grenType value, float fDelay )
+ {
+ 	CGrenade *pGrenade = GetClassPtr( ( CGrenade * ) NULL );
++	pGrenade->g_GrenType = value;  // Spawn picks the classname from it, PickupUse the weapon to give
+ 	pGrenade->Spawn();
+ 	UTIL_SetOrigin( pGrenade, vecStart );
+ 	pGrenade->pev->velocity = vecVelocity;
+@@ -632,6 +633,7 @@ CGrenade *CGrenade::ShootPickup( entvars_t *pevOwner, Vector vecStart, Vector ve
+ 	pGrenade->pev->team = pevOwner->team;
+ 	pGrenade->pev->iuser2 = pevOwner->team;
+ 	pGrenade->SetTouch( &CGrenade::BounceTouch );
++	pGrenade->SetUse( &CGrenade::PickupUse );  // +use picks up the live grenade
+ 	pGrenade->pev->dmgtime = gpGlobals->time + time;
+ 	pGrenade->SetThink( &CGrenade::TumbleThink );
+ 	pGrenade->pev->nextthink = gpGlobals->time + 0.1;
+diff --git a/dlls/wpn_shared/handgrenade_ex.cpp b/dlls/wpn_shared/handgrenade_ex.cpp
+index b925583..9bdf059 100644
+--- a/dlls/wpn_shared/handgrenade_ex.cpp
++++ b/dlls/wpn_shared/handgrenade_ex.cpp
+@@ -87,7 +87,8 @@ BOOL CHandGrenadeEx::Deploy( void )
+ 
+ BOOL CHandGrenadeEx::CanHolster( void )
+ {
+-	return FALSE;
++	// kept in the hand until it is thrown, then RetireWeapon must be able to take another weapon
++	return m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0;
+ }
+ 
+ void CHandGrenadeEx::Holster( int skiplocal )
+diff --git a/dlls/wpn_shared/stickgrenade_ex.cpp b/dlls/wpn_shared/stickgrenade_ex.cpp
+index 824f252..393d3b3 100644
+--- a/dlls/wpn_shared/stickgrenade_ex.cpp
++++ b/dlls/wpn_shared/stickgrenade_ex.cpp
+@@ -74,7 +74,8 @@ BOOL CStickGrenadeEx::Deploy( void )
+ 
+ BOOL CStickGrenadeEx::CanHolster( void )
+ {
+-	return FALSE;
++	// kept in the hand until it is thrown, then RetireWeapon must be able to take another weapon
++	return m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0;
+ }
+ 
+ void CStickGrenadeEx::Holster( int skiplocal )

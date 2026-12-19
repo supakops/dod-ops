@@ -106,6 +106,21 @@ index 556f793..9f95313 100644
  				SPR_Set( currentGun->EmptySprite, 255, 255, 255 );
  				SPR_DrawHoles( 0, x, y - clipHeight + gHUD.m_iFontHeight, currentGun->EmptyArea );
  
+diff --git a/cl_dll/com_weapons.cpp b/cl_dll/com_weapons.cpp
+index 1813bd2..e4e810d 100644
+--- a/cl_dll/com_weapons.cpp
++++ b/cl_dll/com_weapons.cpp
+@@ -207,6 +207,10 @@ HUD_SetAutoReloadComplete
+ */
+ void HUD_SetAutoReloadComplete( int complete )
+ {
++	// a render-only prediction of the reload must not block the real one
++	if( !g_runfuncs && !complete )
++		return;
++
+ 	gHUD.m_bAutoReloadComplete = complete != 0;
+ }
+ 
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
 index 989f081..ef2206d 100644
 --- a/cl_dll/death.cpp
@@ -281,6 +296,244 @@ index 989f081..ef2206d 100644
  	return 1;
  }
  
+diff --git a/cl_dll/dod/dod_weapons.cpp b/cl_dll/dod/dod_weapons.cpp
+index e71cea8..4e9c8bd 100644
+--- a/cl_dll/dod/dod_weapons.cpp
++++ b/cl_dll/dod/dod_weapons.cpp
+@@ -413,13 +413,17 @@ void CBasePlayerWeapon::ItemPostFrame( void )
+ 		}
+ 
+ 		// complete the reload.
++		// same count as the server. iMaxClip() is always 0 here, ItemInfoArray is filled by the server only:
++		// the clip was predicted empty and the first shot after a reload was not displayed
+ 		if( m_iId == WEAPON_ENFIELD )
+-			j = Q_min( 5, *pAmmo );
++			j = Q_min( 10 - m_iClip, 5 );
+ 		else
+-			j = Q_min( iMaxClip(), *pAmmo );
++			j = info.iMaxClip - m_iClip;
++
++		j = Q_min( j, *pAmmo );
+ 
+ 		// Add them to the clip
+-		m_iClip = j;
++		m_iClip += j;
+ 		*pAmmo -= j;
+ 
+ 		m_fInReload = FALSE;
+@@ -1008,6 +1012,122 @@ void HUD_SetLastOrg( void )
+ 	}
+ }
+ 
++/*
++=====================
++Weapon state history
++
++Some members of the weapon objects take part in the prediction but are not in weapon_data_t, so they are not
++restored when a command is predicted again. The engine predicts the same command several times: for render-only
++frames (cl_fixedtick) and after every server update. A semi-auto shot first predicted by a render-only frame,
++which plays no events, left m_fInAttack set: the real command then saw the trigger as already held and the shot
++was never displayed, while the server did fire it.
++Keep these members per command number (random_seed) and start every command from the state after the previous one.
++
++The timers are kept too: the server sends them rounded to 1 ms. With commands of 10 ms, the 0.1 s between two
++automatic shots ends exactly on a command, the server still has some 1e-9 s left there and fires one command
++later, but the client received 0 and displayed a shot too early, then the real one.
++=====================
++*/
++#define WPN_HISTORY 128 // power of two, more than the commands the engine keeps
++
++struct weapon_extra_t
++{
++	int m_fInAttack;
++	int m_fFireOnEmpty;
++	int m_iPlayEmptySound;
++	float m_flStartThrow;
++	float m_flReleaseThrow;
++	float m_flNextPrimaryAttack;
++	float m_flNextSecondaryAttack;
++};
++
++struct weapon_history_t
++{
++	bool valid;
++	unsigned int command;
++	float m_flNextAttack;
++	weapon_extra_t weapons[MAX_WEAPONS];
++};
++
++static weapon_history_t g_WeaponHistory[WPN_HISTORY];
++
++// m_flStartThrow and m_flReleaseThrow are protected
++class CGrenadeState : public CDoDGrenade
++{
++public:
++	static float &StartThrow( CBasePlayerWeapon *p ) { return p->*( (float CBasePlayerWeapon::*)&CGrenadeState::m_flStartThrow ); }
++	static float &ReleaseThrow( CBasePlayerWeapon *p ) { return p->*( (float CBasePlayerWeapon::*)&CGrenadeState::m_flReleaseThrow ); }
++};
++
++static bool HUD_IsGrenadeId( int id )
++{
++	return id == WEAPON_HANDGRENADE || id == WEAPON_STICKGRENADE || id == WEAPON_HANDGRENADEX || id == WEAPON_STICKGRENADEX;
++}
++
++static void HUD_SaveWeaponHistory( unsigned int command, const local_state_s *to )
++{
++	weapon_history_t *h = &g_WeaponHistory[command & ( WPN_HISTORY - 1 )];
++
++	h->valid = true;
++	h->command = command;
++	h->m_flNextAttack = to->client.m_flNextAttack;
++
++	for( int i = 0; i < MAX_WEAPONS; i++ )
++	{
++		CBasePlayerWeapon *p = g_pWpns[i];
++
++		if( !p )
++			continue;
++
++		h->weapons[i].m_flNextPrimaryAttack = to->weapondata[i].m_flNextPrimaryAttack;
++		h->weapons[i].m_flNextSecondaryAttack = to->weapondata[i].m_flNextSecondaryAttack;
++		h->weapons[i].m_fInAttack = p->m_fInAttack;
++		h->weapons[i].m_fFireOnEmpty = p->m_fFireOnEmpty;
++		h->weapons[i].m_iPlayEmptySound = p->m_iPlayEmptySound;
++
++		if( HUD_IsGrenadeId( i ) )
++		{
++			h->weapons[i].m_flStartThrow = CGrenadeState::StartThrow( p );
++			h->weapons[i].m_flReleaseThrow = CGrenadeState::ReleaseThrow( p );
++		}
++	}
++}
++
++// the predicted timer when the server agrees with it, to its rounding
++static float HUD_ExactTimer( float received, float predicted )
++{
++	return fabs( received - predicted ) < 0.0011f ? predicted : received;
++}
++
++static const weapon_history_t *HUD_RestoreWeaponHistory( unsigned int command )
++{
++	const weapon_history_t *h = &g_WeaponHistory[command & ( WPN_HISTORY - 1 )];
++
++	// unknown command (first one of the map, spectator camera): keep the current state
++	if( !h->valid || h->command != command )
++		return NULL;
++
++	for( int i = 0; i < MAX_WEAPONS; i++ )
++	{
++		CBasePlayerWeapon *p = g_pWpns[i];
++
++		if( !p )
++			continue;
++
++		p->m_fInAttack = h->weapons[i].m_fInAttack;
++		p->m_fFireOnEmpty = h->weapons[i].m_fFireOnEmpty;
++		p->m_iPlayEmptySound = h->weapons[i].m_iPlayEmptySound;
++
++		if( HUD_IsGrenadeId( i ) )
++		{
++			CGrenadeState::StartThrow( p ) = h->weapons[i].m_flStartThrow;
++			CGrenadeState::ReleaseThrow( p ) = h->weapons[i].m_flReleaseThrow;
++		}
++	}
++
++	return h;
++}
++
+ /*
+ =====================
+ HUD_WeaponsPostThink
+@@ -1023,11 +1143,22 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	CBasePlayerWeapon *pCurrent;
+ 	weapon_data_t nulldata, *pfrom, *pto;
+ 	static int lasthealth;
++	static local_state_s *lastto;
++	static unsigned int lastseed;
++	const weapon_history_t *history = NULL;
++	const float frametime = cmd->msec / 1000.0; // same precision as the server
+ 
+ 	memset( &nulldata, 0, sizeof( nulldata ) );
+ 
+ 	HUD_InitClientWeapons();
+ 
++	// a command longer than 50 ms comes in several parts, each one continues from the result of the previous
++	if( random_seed != lastseed || from != lastto )
++		history = HUD_RestoreWeaponHistory( random_seed - 1 );
++
++	lastto = to;
++	lastseed = random_seed;
++
+ 	// Get current clock
+ 	gpGlobals->time = time;
+ 
+@@ -1138,7 +1269,10 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	// Store pointer to our destination entity_state_t so we can get our origin, etc. from it
+ 	//  for setting up events on the client
+ 	if( !pWeapon )
++	{
++		HUD_SaveWeaponHistory( random_seed, to );
+ 		return;
++	}
+ 
+ 	for( i = 0; i < MAX_WEAPONS; i++ )
+ 	{
+@@ -1158,6 +1292,12 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 		pCurrent->m_flTimeWeaponIdle = pfrom->m_flTimeWeaponIdle;
+ 		pCurrent->m_iWeaponState = pfrom->m_iWeaponState;
+ 		pCurrent->m_flWeaponHeat = pfrom->fuser1;
++
++		if( history )
++		{
++			pCurrent->m_flNextPrimaryAttack = HUD_ExactTimer( pfrom->m_flNextPrimaryAttack, history->weapons[i].m_flNextPrimaryAttack );
++			pCurrent->m_flNextSecondaryAttack = HUD_ExactTimer( pfrom->m_flNextSecondaryAttack, history->weapons[i].m_flNextSecondaryAttack );
++		}
+ 	}
+ 
+ 	g_iWeaponFlags = pWeapon->m_iWeaponState;
+@@ -1193,6 +1333,9 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	player.pev->viewmodel = from->client.viewmodel;
+ 	player.m_flNextAttack = from->client.m_flNextAttack;
+ 
++	if( history )
++		player.m_flNextAttack = HUD_ExactTimer( from->client.m_flNextAttack, history->m_flNextAttack );
++
+ 	HUD_SetVelocity( player.pev->velocity );
+ 
+ 	player.m_rgAmmo[1] = from->client.ammo_shells;
+@@ -1314,10 +1457,10 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 		pto->m_iWeaponState = pCurrent->m_iWeaponState;
+ 
+ 		// Decrement weapon counters, server does this at same time ( during post think, after doing everything else )
+-		pto->m_flNextReload -= cmd->msec / 1000.0;
+-		pto->m_flNextPrimaryAttack -= cmd->msec / 1000.0;
+-		pto->m_flNextSecondaryAttack -= cmd->msec / 1000.0;
+-		pto->m_flTimeWeaponIdle -= cmd->msec / 1000.0;
++		pto->m_flNextReload -= frametime;
++		pto->m_flNextPrimaryAttack -= frametime;
++		pto->m_flNextSecondaryAttack -= frametime;
++		pto->m_flTimeWeaponIdle -= frametime;
+ 
+ 		if( pto->m_flNextPrimaryAttack < -1.0 )
+ 		{
+@@ -1341,7 +1484,7 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	}
+ 
+ 	// m_flNextAttack is now part of the weapons, but is part of the player instead
+-	to->client.m_flNextAttack -= cmd->msec / 1000.0;
++	to->client.m_flNextAttack -= frametime;
+ 	if( to->client.m_flNextAttack < -0.001 )
+ 	{
+ 		to->client.m_flNextAttack = -0.001;
+@@ -1352,6 +1495,8 @@ void HUD_WeaponsPostThink( local_state_s *from, local_state_s *to, usercmd_t *cm
+ 	// Store off the last position from the predicted state.
+ 	HUD_SetLastOrg();
+ 
++	HUD_SaveWeaponHistory( random_seed, to );
++
+ 	// Wipe it so we can't use it after this frame
+ 	g_finalstate = NULL;
+ }
 diff --git a/cl_dll/dod_crosshair.cpp b/cl_dll/dod_crosshair.cpp
 index 469c461..905949d 100644
 --- a/cl_dll/dod_crosshair.cpp
@@ -3376,3 +3629,31 @@ index 0000000..97401d7
 +	gEngfuncs.pTriAPI->End();
 +	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
 +}
+diff --git a/dlls/wpn_shared/handgrenade_ex.cpp b/dlls/wpn_shared/handgrenade_ex.cpp
+index a36c73a..7dba04c 100644
+--- a/dlls/wpn_shared/handgrenade_ex.cpp
++++ b/dlls/wpn_shared/handgrenade_ex.cpp
+@@ -71,7 +71,8 @@ BOOL CHandGrenadeEx::Deploy( void )
+ 
+ BOOL CHandGrenadeEx::CanHolster( void )
+ {
+-	return FALSE;
++	// kept in the hand until it is thrown, then RetireWeapon must be able to take another weapon
++	return m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0;
+ }
+ 
+ void CHandGrenadeEx::Holster( int skiplocal )
+diff --git a/dlls/wpn_shared/stickgrenade_ex.cpp b/dlls/wpn_shared/stickgrenade_ex.cpp
+index 0d154d3..4708173 100644
+--- a/dlls/wpn_shared/stickgrenade_ex.cpp
++++ b/dlls/wpn_shared/stickgrenade_ex.cpp
+@@ -72,7 +72,8 @@ BOOL CStickGrenadeEx::Deploy( void )
+ 
+ BOOL CStickGrenadeEx::CanHolster( void )
+ {
+-	return FALSE;
++	// kept in the hand until it is thrown, then RetireWeapon must be able to take another weapon
++	return m_pPlayer->m_rgAmmo[m_iPrimaryAmmoType] <= 0;
+ }
+ 
+ void CStickGrenadeEx::Holster( int skiplocal )

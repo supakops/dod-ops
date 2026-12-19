@@ -41,7 +41,8 @@ The `patches` folder holds our changes, to apply on these projects:
 | `xash3d-fwgs.patch` | [FWGS/xash3d-fwgs](https://github.com/FWGS/xash3d-fwgs) (engine, GPL v3) | `bc1b4515e1f61ebdb76465b498aec1bedde12217` |
 | `mainui_cpp.patch` | [mainui_cpp](https://github.com/FWGS/mainui_cpp), `cs16-client` branch (menu) | `cebefee67ee54aef2ee19419dad67a38c72bad86` |
 | `dod13-client.patch` | [whamemer/dod13-client](https://github.com/whamemer/dod13-client) (client, Half-Life 1 SDK license) | `9287e8e7b1839234ab2b8722eddb8510c7b1537c` |
+| `ReGameDLL_DOD.patch` | [whamemer/ReGameDLL_DOD](https://github.com/whamemer/ReGameDLL_DOD) (server) | `10d50683c20465a9802565c93268bf6452e6a67e` |
 
-Used without changes, at the versions pinned by dod13-client: [ReGameDLL_DOD](https://github.com/whamemer/ReGameDLL_DOD) (server), [YaPB for Day of Defeat](https://github.com/whamemer/yapb) (bots) and [freevgui](https://github.com/FWGS/freevgui). Also [SDL2](https://www.libsdl.org/) and the Steamworks redistributable. This project would not exist without the work of their authors, in particular whamemer, who restored the Day of Defeat client. Each part keeps its own license. The launcher (`launcher` folder) is under the MIT license.
+Used without changes, at the versions pinned by dod13-client: [YaPB for Day of Defeat](https://github.com/whamemer/yapb) (bots) and [freevgui](https://github.com/FWGS/freevgui). Also [SDL2](https://www.libsdl.org/) and the Steamworks redistributable. This project would not exist without the work of their authors, in particular whamemer, who restored the Day of Defeat client. Each part keeps its own license. The launcher (`launcher` folder) is under the MIT license.
 
 Day of Defeat, Half-Life and Steam are trademarks of Valve Corporation.

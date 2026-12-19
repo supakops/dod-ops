@@ -1,0 +1,3378 @@
+diff --git a/cl_dll/CMakeLists.txt b/cl_dll/CMakeLists.txt
+index 318e8e8..1d7eba5 100644
+--- a/cl_dll/CMakeLists.txt
++++ b/cl_dll/CMakeLists.txt
+@@ -128,6 +128,7 @@ set (CLDLL_SOURCES
+ 	hud_spectator.cpp
+ 	hud_update.cpp
+ 	hud_safearea.cpp
++	hud_style.cpp
+ 	hud_vgui2print.cpp
+ 	in_camera.cpp
+ 	input.cpp
+@@ -137,6 +138,7 @@ set (CLDLL_SOURCES
+ 	menu.cpp
+ 	message.cpp
+ 	parsemsg.cpp
++	perf_panel.cpp
+ 	../pm_shared/pm_debug.cpp
+ 	../pm_shared/pm_math.cpp
+ 	../pm_shared/pm_shared.cpp
+@@ -152,6 +154,8 @@ set (CLDLL_SOURCES
+ 	weather.cpp
+ 	util.cpp
+ 	view.cpp
++	viewmodel.cpp
++	xhair.cpp
+ 	vgui/dod_localize.cpp
+ 	vgui/dodviewport.cpp
+ 	vgui/dodviewport_interface.cpp
+diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
+index 556f793..9f95313 100644
+--- a/cl_dll/ammo.cpp
++++ b/cl_dll/ammo.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "hud.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ #include "cl_util.h"
+ #include "parsemsg.h"
+ #include "demo_api.h"
+@@ -989,6 +990,39 @@ ClipInfo *CHudAmmo::GetCurrentGun( WEAPON *pw )
+ //-------------------------------------------------------------------------
+ // Drawing code
+ //-------------------------------------------------------------------------
++
++// The editor of the menu: the Garand with a full clip
++void CHudAmmo::DrawSample( float flTime )
++{
++	WEAPON *pWeapon = m_pWeapon;
++	WEAPON *pSelected = gpActiveSel;
++	WEAPON *pGarand = gWR.GetWeapon( WEAPON_GARAND );
++	int iClip = gHUD.g_iClip;
++	int iClipSize = gHUD.m_iClipSize;
++	int iFlags = m_iFlags;
++
++	// the server has not told about the weapons yet
++	if( pGarand->iId != WEAPON_GARAND || pGarand->iAmmoType <= 0 || pGarand->iClipMax <= 0 )
++		return;
++
++	int iAmmo = gWR.CountAmmo( pGarand->iAmmoType );
++
++	gWR.SetAmmo( pGarand->iAmmoType, 80 );
++	gHUD.g_iClip = 8;
++	m_pWeapon = pGarand;
++	m_iFlags |= HUD_ACTIVE;
++	gpActiveSel = NULL;
++
++	Draw( flTime );
++
++	gWR.SetAmmo( pGarand->iAmmoType, iAmmo );
++	gHUD.g_iClip = iClip;
++	gHUD.m_iClipSize = iClipSize;
++	m_pWeapon = pWeapon;
++	m_iFlags = iFlags;
++	gpActiveSel = pSelected;
++}
++
+ int CHudAmmo::Draw( float flTime )
+ {
+ 	if( g_iVuser1z || ( !gHUD.m_iWeaponBits && !g_iWeaponBits2 ) )
+@@ -1033,7 +1067,16 @@ int CHudAmmo::Draw( float flTime )
+ 		return 0;
+ 
+ 	// Does weapon have any ammo at all?
+-	if( pw->iAmmoType > 0 )
++	if( pw->iAmmoType > 0 && HudStyle_IsCustom() )
++	{
++		bool bGrenade = currentGun->weapon_id == WEAPON_HANDGRENADE || currentGun->weapon_id == WEAPON_STICKGRENADE
++			|| currentGun->weapon_id == WEAPON_MORTAR;
++		int iReserve = gWR.CountAmmo( pw->iAmmoType );
++
++		if( ShowHudElement( 3 ) && ( !bGrenade || iReserve > 0 ) )
++			HudCustom_Ammo( gHUD.g_iClip, bGrenade ? 0 : pw->iClipMax, iReserve );
++	}
++	else if( pw->iAmmoType > 0 )
+ 	{
+ 		int y = ScreenHeight - gHUD.m_iFontHeight - gHUD.m_iFontHeight / 2;
+ 
+@@ -1190,6 +1233,8 @@ int CHudAmmo::Draw( float flTime )
+ 				int x = ScreenWidth - ( ExtraClipWidth + clipWidth ) - 45;
+ 				int i_enfypos = clipHeight - 2;
+ 
++				HudPart( HUDPART_AMMO, x, y - clipHeight + gHUD.m_iFontHeight, ScreenWidth - 8 - x, clipHeight );
++
+ 				SPR_Set( currentGun->EmptySprite, 255, 255, 255 );
+ 				SPR_DrawHoles( 0, x, y - clipHeight + gHUD.m_iFontHeight, currentGun->EmptyArea );
+ 
+diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
+index 989f081..ef2206d 100644
+--- a/cl_dll/death.cpp
++++ b/cl_dll/death.cpp
+@@ -19,6 +19,7 @@
+ #include "hud.h"
+ #include "cl_util.h"
+ #include "parsemsg.h"
++#include "hud_style.h"
+ 
+ #include <string.h>
+ 
+@@ -50,8 +51,29 @@ float g_ColorYellow[3]	= { 1.0f, 0.7f, 0.0f };
+ 
+ float g_ColorDoDGreen[3]	= { 0.3f, 0.4f, 0.3f };
+ 
++// the colors of the teams of the custom style and the ones for the color blind; NULL: the color of the original
++static float *GetStyleColor( int iTeam )
++{
++	static float flColors[3][3];
++	int r, g, b;
++
++	if( !HudStyle_TeamColor( iTeam, r, g, b ) )
++		return NULL;
++
++	flColors[iTeam][0] = r / 255.0f;
++	flColors[iTeam][1] = g / 255.0f;
++	flColors[iTeam][2] = b / 255.0f;
++
++	return flColors[iTeam];
++}
++
+ float *GetClientColor( int clientIndex )
+ {
++	float *pColor = GetStyleColor( g_PlayerExtraInfo[clientIndex].teamnumber );
++
++	if( pColor )
++		return pColor;
++
+ 	switch( g_PlayerExtraInfo[clientIndex].teamnumber )
+ 	{
+ 	case 2:	return g_ColorRed;
+@@ -63,6 +85,11 @@ float *GetClientColor( int clientIndex )
+ 
+ float *GetTeamColor( int teamIndex )
+ {
++	float *pColor = GetStyleColor( teamIndex );
++
++	if( pColor )
++		return pColor;
++
+ 	switch( teamIndex )
+ 	{
+ 	case 1:	return g_ColorDoDGreen;
+@@ -95,6 +122,69 @@ int CHudDeathNotice::VidInit( void )
+ 	return 1;
+ }
+ 
++static hudcolor_t ToHudColor( const float *pColor )
++{
++	if( !pColor )
++		return HudColor( HUDPAL_TEXT );
++
++	return HudColor( (int)( pColor[0] * 255.0f ), (int)( pColor[1] * 255.0f ), (int)( pColor[2] * 255.0f ) );
++}
++
++#define FEED_TALL	20
++#define FEED_TEXT	14
++
++// A line of the custom style: a plate with the killer, the weapon and the victim. Returns how wide it is
++static int DrawCustomNotice( const DeathNoticeItem &item, int iSprite, int y )
++{
++	wrect_t rect = gHUD.GetSpriteRect( iSprite );
++	int iIconTall = rect.bottom - rect.top;
++	int iIconWide = rect.right - rect.left;
++
++	if( iIconTall > FEED_TALL - 4 )
++	{
++		iIconWide = iIconWide * ( FEED_TALL - 4 ) / iIconTall;
++		iIconTall = FEED_TALL - 4;
++	}
++
++	int iKiller = item.iSuicide ? 0 : HudTextWidth( item.szKiller, FEED_TEXT ) + 6;
++	int iVictim = HudTextWidth( item.szVictim, FEED_TEXT );
++	int iWide = 8 + iKiller + iIconWide + 6 + iVictim + 8;
++	int x = ScreenWidth - HUD_MARGIN - iWide;
++
++	HudFill( x, y, iWide, FEED_TALL, HudStyle_Theme().plate );
++
++	if( !item.iSuicide )
++		HudText( x + 8, y, iKiller, FEED_TALL, item.szKiller, FEED_TEXT, ToHudColor( item.KillerColor ) );
++
++	x += 8 + iKiller;
++	HudIcon( gHUD.GetSprite( iSprite ), rect, x, y + ( FEED_TALL - iIconTall ) / 2, iIconWide, iIconTall );
++
++	x += iIconWide + 6;
++	HudText( x, y, iVictim, FEED_TALL, item.szVictim, FEED_TEXT, item.iNonPlayerKill ? HudStyle_Theme().text : ToHudColor( item.VictimColor ) );
++
++	return iWide;
++}
++
++// The editor of the menu: one kill, the real list is put back after it
++void DeathNotice_DrawSample( void )
++{
++	static DeathNoticeItem saved[MAX_DEATHNOTICES + 1];
++
++	memcpy( saved, rgDeathNoticeList, sizeof( saved ) );
++	memset( rgDeathNoticeList, 0, sizeof( rgDeathNoticeList ) );
++
++	strcpy( rgDeathNoticeList[0].szKiller, "Player" );
++	strcpy( rgDeathNoticeList[0].szVictim, "Bot" );
++	rgDeathNoticeList[0].KillerColor = GetTeamColor( 1 );
++	rgDeathNoticeList[0].VictimColor = GetTeamColor( 2 );
++	rgDeathNoticeList[0].iId = gHUD.GetSpriteIndex( "d_garand" );
++	rgDeathNoticeList[0].flDisplayTime = gHUD.m_flTime + 1.0f;
++
++	gHUD.m_DeathNotice.Draw( gHUD.m_flTime );
++
++	memcpy( rgDeathNoticeList, saved, sizeof( saved ) );
++}
++
+ int CHudDeathNotice::Draw( float flTime )
+ {
+ 	int i;
+@@ -123,6 +213,13 @@ int CHudDeathNotice::Draw( float flTime )
+ 		}
+ 	}
+ 
++	bool bCustom = HudStyle_IsCustom();
++	int iFirstY, iFeedWide = 0;
++
++	if( bCustom )
++		y += 8;
++
++	iFirstY = y;
+ 	i = 0;
+ 
+ 	while( rgDeathNoticeList[i].iId != 0 )
+@@ -142,6 +239,18 @@ int CHudDeathNotice::Draw( float flTime )
+ 		{
+ 			// Draw the death notice
+ 			int id = ( rgDeathNoticeList[i].iId == -1 ) ? m_HUD_d_skull : rgDeathNoticeList[i].iId;
++
++			if( bCustom )
++			{
++				iFeedWide = Q_max( iFeedWide, DrawCustomNotice( rgDeathNoticeList[i], id, y ) );
++				y += FEED_TALL + 3;
++
++				if( ++i >= MAX_DEATHNOTICES )
++					break;
++
++				continue;
++			}
++
+ 			wrect_t rect = gHUD.GetSpriteRect( id );
+ 
+ 			x = ScreenWidth - ConsoleStringLen( rgDeathNoticeList[i].szVictim ) - ( rect.right - rect.left );
+@@ -170,6 +279,7 @@ int CHudDeathNotice::Draw( float flTime )
+ 				DrawConsoleString( x + ( rect.right - rect.left ), y, rgDeathNoticeList[i].szVictim );
+ 			}
+ 
++			iFeedWide = Q_max( iFeedWide, 220 );
+ 			y += rect.bottom - rect.top;
+ 		}
+ 
+@@ -177,6 +287,9 @@ int CHudDeathNotice::Draw( float flTime )
+ 			break;
+ 	}
+ 
++	if( iFeedWide > 0 )
++		HudPart( HUDPART_KILLFEED, ScreenWidth - iFeedWide - ( bCustom ? HUD_MARGIN : 0 ), iFirstY, iFeedWide, y - iFirstY );
++
+ 	return 1;
+ }
+ 
+diff --git a/cl_dll/dod_crosshair.cpp b/cl_dll/dod_crosshair.cpp
+index 469c461..905949d 100644
+--- a/cl_dll/dod_crosshair.cpp
++++ b/cl_dll/dod_crosshair.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "hud.h"
+ #include "cl_util.h"
++#include "hud_style.h"
+ #include "parsemsg.h"
+ #include "r_studioint.h"
+ #include "pm_shared.h"
+@@ -36,6 +37,8 @@ DECLARE_MESSAGE( m_DoDCrossHair, ClanTimer )
+ 
+ float flBoltHideXHair = 0.0f;
+ 
++static void DrawLineCrossHair( void );
++
+ int CHudDoDCrossHair::Init( void )
+ {
+ 	HOOK_MESSAGE( ClanTimer );
+@@ -109,7 +112,9 @@ int CHudDoDCrossHair::Draw( float flTime )
+ 	{
+ 		if( !g_iUser2 && ShouldDrawCrossHair() )
+ 		{
+-			if( (int)cl_xhair_style->value )
++			if( XHair_Enabled() )
++				DrawLineCrossHair();
++			else if( (int)cl_xhair_style->value )
+ 				DrawCustomCrossHair( (int)cl_xhair_style->value );
+ 			else
+ 				DrawDynamicCrossHair();
+@@ -124,6 +129,24 @@ int CHudDoDCrossHair::Draw( float flTime )
+ 	return 1;
+ }
+ 
++// the crosshair of xhair_*: the accuracy of the weapon is the one that the crosshair of the original shows
++static void DrawLineCrossHair( void )
++{
++	int weaponId = gHUD.GetCurrentWeaponId();
++	bool bDeployed = gHUD.IsInMGDeploy();
++
++	if( weaponId < 0 )
++		return;
++
++	float flStill = ( bDeployed ? P_WpnInfo[weaponId].base_accuracy2 : P_WpnInfo[weaponId].base_accuracy ) * 200.0f + 2.0f;
++	float flMove = 0.0f;
++
++	if( Length( gHUD.m_vecVelocity ) > 105.0f )
++		flMove = P_WpnInfo[weaponId].accuracy_penalty * 200.0f;
++
++	XHair_Draw( flStill, flMove );
++}
++
+ void CHudDoDCrossHair::DrawDynamicCrossHair( void )
+ {
+ 	int width = GetCrossHairWidth();
+diff --git a/cl_dll/dod_icons.cpp b/cl_dll/dod_icons.cpp
+index ed9dc66..3642a47 100644
+--- a/cl_dll/dod_icons.cpp
++++ b/cl_dll/dod_icons.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "hud.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ #include "cl_util.h"
+ #include "parsemsg.h"
+ #include "in_defs.h"
+@@ -298,7 +299,11 @@ int CHudDodIcons::Draw( float flTime )
+ 
+ 	y = MainHUDArea->top + ScreenHeight - MainHUDArea->bottom;
+ 
+-	if( ShowHudElement( 1 ) )
++	if( ShowHudElement( 1 ) && HudStyle_IsCustom() )
++	{
++		HudCustom_Health( m_iHealth, g_fStamina );
++	}
++	else if( ShowHudElement( 1 ) )
+ 	{
+ 		wrect_t bar_area;
+ 		int barHeight, hOverlay, diff;
+@@ -326,6 +331,9 @@ int CHudDodIcons::Draw( float flTime )
+ 		SPR_Set( HealthBarHUD, r, g, b );
+ 		SPR_DrawHoles( 0, 99, y + diff + 28, &bar_area );
+ 
++		HudPart( HUDPART_STAMINA, 0, y, 24, ScreenHeight - y );
++		HudPart( HUDPART_HEALTH, 26, y, MainHUDArea->right - MainHUDArea->left - 26, ScreenHeight - y );
++
+ 		bar_area.top = HealthOverlayHUDArea->top;
+ 		bar_area.left = HealthOverlayHUDArea->left;
+ 		bar_area.right = HealthOverlayHUDArea->right;
+@@ -375,8 +383,12 @@ int CHudDodIcons::Draw( float flTime )
+ 		}
+ 	}
+ 
+-	if( ShowHudElement( 2 ) )
++	// the plate of the custom style is drawn with its time (CObjectiveIcons::Draw)
++	if( ShowHudElement( 2 ) && !HudStyle_IsCustom() )
+ 	{
++		HudPart( HUDPART_REINFORCEMENTS, 113, ScreenHeight + ReinforcementsHUDArea->top - ReinforcementsHUDArea->bottom,
++			ReinforcementsHUDArea->right - ReinforcementsHUDArea->left, ReinforcementsHUDArea->bottom - ReinforcementsHUDArea->top );
++
+ 		SPR_Set( ReinforcementsHUD, r, g, b );
+ 		SPR_DrawHoles( 0, 113, ScreenHeight + ReinforcementsHUDArea->top - ReinforcementsHUDArea->bottom, ReinforcementsHUDArea );
+ 	}
+diff --git a/cl_dll/dod_objectives.cpp b/cl_dll/dod_objectives.cpp
+index 8c04697..c31cada 100644
+--- a/cl_dll/dod_objectives.cpp
++++ b/cl_dll/dod_objectives.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include "hud.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ #include "cl_util.h"
+ #include "parsemsg.h"
+ #include "triangleapi.h"
+@@ -549,6 +550,117 @@ extern int g_iDeadFlag;
+ 
+ int i_iObjBottomY;
+ 
++// the size of the icon of a point in the custom style: all of them have the same height
++static int CustomIconWidth( const wrect_t &area )
++{
++	int iTall = area.bottom - area.top;
++
++	return iTall > 0 ? ( area.right - area.left ) * HUD_FLAG_SIZE / iTall : 0;
++}
++
++#define CUSTOM_ICON_GAP		5
++
++// The plate under the row of the points. Returns how wide the row is
++int CObjectiveIcons::DrawCustomPlate( int x, int y )
++{
++	int iWide = 0;
++
++	for( int i = 0; i < MAX_CONTROL_POINTS; i++ )
++	{
++		const control_point_t &point = m_eControlPoints[i];
++
++		if( point.visible && point.owner >= 0 && point.owner <= 2 && point.m_iIcons[point.owner] )
++			iWide += CustomIconWidth( point.m_rAreas[point.owner] ) + CUSTOM_ICON_GAP;
++	}
++
++	if( iWide > 0 )
++	{
++		iWide -= CUSTOM_ICON_GAP;
++
++		HudFill( x - 5, y - 5, iWide + 10, HUD_FLAG_SIZE + 10, HudStyle_Theme().plate );
++		HudPart( HUDPART_OBJECTIVES, x, y, iWide, HUD_FLAG_SIZE );
++	}
++
++	return iWide;
++}
++
++void CObjectiveIcons::DrawCustomPoint( const control_point_t &point, int x, int y )
++{
++	const wrect_t &area = point.m_rAreas[point.owner];
++	int iWide = CustomIconWidth( area );
++
++	HudIcon( point.m_iIcons[point.owner], area, x, y, iWide, HUD_FLAG_SIZE );
++
++	// the icon of the next owner covers the old one, with the time of the capture under it
++	if( point.totaltime > 0.0f && point.nextOwner >= 0 && point.nextOwner <= 2 && point.m_iIcons[point.nextOwner] )
++	{
++		float flPart = point.animtime / point.totaltime;
++
++		if( flPart < 0.0f )
++			flPart = 0.0f;
++		else if( flPart > 1.0f )
++			flPart = 1.0f;
++
++		HudIcon( point.m_iIcons[point.nextOwner], point.m_rAreas[point.nextOwner], x, y, iWide, HUD_FLAG_SIZE, 0.0f, flPart );
++		HudFill( x, y + HUD_FLAG_SIZE + 2, iWide, 2, HudColor( 255, 255, 255, 50 ) );
++		HudFill( x, y + HUD_FLAG_SIZE + 2, (int)( iWide * flPart ), 2, HudStyle_Theme().accent );
++	}
++
++	// players in the capture area
++	if( point.numplayers > 0 && point.requiredplayers > 0 )
++	{
++		char buf[16];
++		int r = 255, g = 255, b = 255;
++
++		HudStyle_TeamColor( point.occupyingteam == 1 ? 1 : 2, r, g, b );
++		sprintf( buf, "%d/%d", point.numplayers, point.requiredplayers );
++		HudText( x - 6, y + HUD_FLAG_SIZE + 6, iWide + 12, 16, buf, 14, HudColor( r, g, b ), HUDTEXT_CENTER );
++	}
++}
++
++// The editor of the menu: five points and the timers
++void CObjectiveIcons::DrawSample( float flTime )
++{
++	static const int iOwners[5] = { 1, 1, 0, 2, 2 };
++	static const char *pszIcons[3] = { "sprites/obj_icons/icon_obj_neutral.spr", "sprites/obj_icons/icon_obj_allies.spr", "sprites/obj_icons/icon_obj_axis.spr" };
++	static control_point_t saved[MAX_CONTROL_POINTS];
++	float flTimer = m_fTimerSeconds;
++	float flWave = m_flWaveTime;
++	int iStatus = m_nTimerStatus;
++	bool bWarmup = m_bWarmupMode;
++	control_point_t sample;
++
++	memcpy( saved, m_eControlPoints, sizeof( saved ) );
++	memset( (void *)&sample, 0, sizeof( sample ) );
++	memset( (void *)m_eControlPoints, 0, sizeof( m_eControlPoints ) );
++
++	for( int i = 0; i < 3; i++ )
++	{
++		sample.m_iIcons[i] = SPR_Load( pszIcons[i] );
++		sample.m_rAreas[i] = m_iconarea;
++	}
++
++	for( int i = 0; i < 5; i++ )
++	{
++		m_eControlPoints[i] = sample;
++		m_eControlPoints[i].visible = 1;
++		m_eControlPoints[i].owner = iOwners[i];
++	}
++
++	m_fTimerSeconds = 272.0f;
++	m_flWaveTime = gHUD.m_flTime + 11.5f;
++	m_nTimerStatus = 1;
++	m_bWarmupMode = false;
++
++	Draw( flTime );
++
++	memcpy( (void *)m_eControlPoints, saved, sizeof( saved ) );
++	m_fTimerSeconds = flTimer;
++	m_flWaveTime = flWave;
++	m_nTimerStatus = iStatus;
++	m_bWarmupMode = bWarmup;
++}
++
+ int CObjectiveIcons::Draw( float flTime )
+ {
+ 	bool displayHide;
+@@ -593,9 +705,6 @@ int CObjectiveIcons::Draw( float flTime )
+ 			y = 2;
+ 		}
+ 
+-		gEngfuncs.pfnSPR_Set( TimerHUD, 255, 255, 255 );
+-		gEngfuncs.pfnSPR_DrawHoles( 0, 0, y, TimerHUDArea );
+-
+ 		minutes = (int)m_fTimerSeconds / 60;
+ 		seconds = (int)m_fTimerSeconds % 60;
+ 
+@@ -606,12 +715,27 @@ int CObjectiveIcons::Draw( float flTime )
+ 		if( seconds < 0 )
+ 			seconds = 0;
+ 
+-		DrawDigit( minutes / 10, 10, y + 6 );
+-		DrawDigit( minutes % 10, 24, y + 6 );
+-		DrawDigit( seconds / 10, 44, y + 6 );
+-		DrawDigit( seconds % 10, 58, y + 6 );
++		if( HudStyle_IsCustom() )
++		{
++			// at the top, in the middle
++			CSafeAnchor anchor( SAFE_TOP );
++
++			HudCustom_ObjTimer( y + 6, minutes, seconds );
++		}
++		else
++		{
++			gEngfuncs.pfnSPR_Set( TimerHUD, 255, 255, 255 );
++			gEngfuncs.pfnSPR_DrawHoles( 0, 0, y, TimerHUDArea );
+ 
+-		x = 82;
++			DrawDigit( minutes / 10, 10, y + 6 );
++			DrawDigit( minutes % 10, 24, y + 6 );
++			DrawDigit( seconds / 10, 44, y + 6 );
++			DrawDigit( seconds % 10, 58, y + 6 );
++
++			HudPart( HUDPART_OBJTIMER, 0, y, TimerHUDArea->right - TimerHUDArea->left, TimerHUDArea->bottom - TimerHUDArea->top );
++
++			x = 82;
++		}
+ 	}
+ 
+ 	// the objective icons
+@@ -643,6 +767,16 @@ int CObjectiveIcons::Draw( float flTime )
+ 		// the row is at the top left corner, over the big map the icons sit on its control points in the middle of the screen
+ 		CSafeAnchor iconsAnchor( mapState == 1 ? SAFE_NONE : SAFE_LEFT | SAFE_TOP );
+ 
++		// over the big map the icons stay the ones of the original
++		bool bCustom = HudStyle_IsCustom() && mapState != 1;
++		int iFirstX = x;
++
++		if( bCustom )
++		{
++			y += g_iUser1 ? 5 : HUD_MARGIN - YRES( 2 );
++			DrawCustomPlate( x, y );
++		}
++
+ 		for( int i = 0; i < 12; i++ )
+ 		{
+ 			HSPRITE icon = 0;
+@@ -690,6 +824,19 @@ int CObjectiveIcons::Draw( float flTime )
+ 				}
+ 			}
+ 
++			if( bCustom )
++			{
++				if( icon )
++				{
++					DrawCustomPoint( m_eControlPoints[i], x, y );
++
++					i_iObjBottomY = y + HUD_FLAG_SIZE + 5;
++					x += CustomIconWidth( area ) + CUSTOM_ICON_GAP;
++				}
++
++				continue;
++			}
++
+ 			x0 = x;
+ 
+ 			// the point is changing its owner, slide the new icon in
+@@ -747,6 +894,9 @@ int CObjectiveIcons::Draw( float flTime )
+ 
+ 			x += iconW;
+ 		}
++
++		if( !bCustom && mapState != 1 && x > iFirstX )
++			HudPart( HUDPART_OBJECTIVES, iFirstX, y - 1, x - iFirstX, m_iconarea.bottom - m_iconarea.top );
+ 	}
+ 
+ 	// the reinforcement timer
+@@ -775,10 +925,17 @@ int CObjectiveIcons::Draw( float flTime )
+ 				minutes = 99;
+ 		}
+ 
+-		DrawDigit( minutes / 10, 138, y );
+-		DrawDigit( minutes % 10, 152, y );
+-		DrawDigit( seconds / 10, 170, y );
+-		DrawDigit( seconds % 10, 184, y );
++		if( HudStyle_IsCustom() )
++		{
++			HudCustom_Reinforcements( minutes, seconds, ShowHudElement( 1 ) );
++		}
++		else
++		{
++			DrawDigit( minutes / 10, 138, y );
++			DrawDigit( minutes % 10, 152, y );
++			DrawDigit( seconds / 10, 170, y );
++			DrawDigit( seconds % 10, 184, y );
++		}
+ 	}
+ 
+ 	return 1;
+diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
+index 62b1e55..aca80da 100644
+--- a/cl_dll/hud.cpp
++++ b/cl_dll/hud.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "hud.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ #include "cl_util.h"
+ #include <string.h>
+ #include <stdio.h>
+@@ -474,6 +475,10 @@ void CHud::Init( void )
+ 	m_pAllowHD = CVAR_CREATE ( "hud_allow_hd", "0", FCVAR_ARCHIVE );
+ 	cl_viewbob = CVAR_CREATE( "cl_viewbob", "1", FCVAR_ARCHIVE );
+ 
++	HudStyle_Init();
++	PerfPanel_Init();
++	XHair_Init();
++
+ 	m_pSpriteList = NULL;
+ 
+ 	// Clear any old HUD list
+@@ -1233,6 +1238,10 @@ int CHud::ZoomMinimap( void )
+ 
+ int CHud::GetMinimapState( void )
+ {
++	// the map behind the menu has no HUD
++	if( HudStyle_IsHidden() )
++		return 0;
++
+ 	if( IEngineStudio.IsHardware() && m_iFOV == 90 )
+ 		return (int)_cl_minimap->value;
+ 
+diff --git a/cl_dll/hud.h b/cl_dll/hud.h
+index 86ae004..c3a3d83 100644
+--- a/cl_dll/hud.h
++++ b/cl_dll/hud.h
+@@ -136,6 +136,7 @@ public:
+ 	void Reset( void );
+ 	void PlayerDied( void );
+ 	int DrawWeaponList( float flTime );
++	void DrawSample( float flTime );
+ 	int DrawWList( float flTime );
+ 	CHudMsgFunc( CurWeapon );
+ 	CHudMsgFunc( WeaponList );
+@@ -498,6 +499,9 @@ public:
+ 	void SetWarmupMode( bool bWarmup ) { m_bWarmupMode = bWarmup; }
+ 	bool IsPointValid( int point ) { return m_eControlPoints[point].valid; }
+ 	void DrawDigit( int digit, int x, int y );
++	void DrawSample( float flTime );
++	int DrawCustomPlate( int x, int y );
++	void DrawCustomPoint( const control_point_t &point, int x, int y );
+ 
+ 	wrect_t m_iconarea;
+ 	HSPRITE TimerHUD;
+diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
+index d85d684..c6c48a2 100644
+--- a/cl_dll/hud_redraw.cpp
++++ b/cl_dll/hud_redraw.cpp
+@@ -19,6 +19,7 @@
+ #include "hud.h"
+ #include "cl_util.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ #include "event_api.h"
+ #include "pm_shared.h"
+ //#include "triangleapi.h"
+@@ -43,6 +44,7 @@ int i_dodmusic;
+ extern cvar_t *sensitivity;
+ 
+ float HUD_GetFOV( void );
++void DeathNotice_DrawSample( void );
+ 
+ // Think
+ void CHud::Think( void )
+@@ -136,6 +138,54 @@ void CHud::Think( void )
+ 	// the original also calls the VGUI2 viewport's OnTick() here
+ }
+ 
++// the frame of the map in the custom style, and its place for the editor
++static void DrawMapFrame( void )
++{
++	int x, y, w, h;
++	int iState = gHUD.GetMinimapState();
++
++	if( iState <= 0 || gHUD.m_iIntermission )
++		return;
++
++	CSafeAnchor anchor( iState == 2 ? SAFE_RIGHT | SAFE_TOP : SAFE_NONE );
++
++	gHUD.GetMapBounds( x, y, w, h );
++
++	if( HudStyle_IsCustom() )
++		HudFrame( x, y, w, h, HudStyle_Theme().accent );
++
++	HudPart( HUDPART_MINIMAP, x, y, w, h );
++}
++
++static void DrawSampleHUD( float flTime )
++{
++	CHudSample sample;
++
++	{
++		CSafeAnchor anchor( gHUD.m_Icons.m_iSafeAnchor );
++		int iHealth = gHUD.m_Icons.m_iHealth;
++
++		gHUD.m_Icons.m_iHealth = 100;
++		gHUD.m_Icons.Draw( flTime );
++		gHUD.m_Icons.m_iHealth = iHealth;
++	}
++	{
++		CSafeAnchor anchor( gHUD.m_ObjectiveIcons.m_iSafeAnchor );
++
++		gHUD.m_ObjectiveIcons.DrawSample( flTime );
++	}
++	{
++		CSafeAnchor anchor( gHUD.m_Ammo.m_iSafeAnchor );
++
++		gHUD.m_Ammo.DrawSample( flTime );
++	}
++	{
++		CSafeAnchor anchor( gHUD.m_DeathNotice.m_iSafeAnchor );
++
++		DeathNotice_DrawSample();
++	}
++}
++
+ // Redraw
+ // step through the local data,  placing the appropriate graphics & text as appropriate
+ // returns 1 if they've changed, 0 otherwise
+@@ -187,7 +237,15 @@ int CHud::Redraw( float flTime, int intermission )
+ 
+ 	m_iHudNumbersYOffset = IsHL25() ? m_iFontHeight * 0.2 : 0;
+ 
+-	if( m_pCvarDraw->value )
++	HudStyle_Frame();
++
++	if( HudStyle_IsMenuMap() )
++	{
++		// behind the menu: nothing, or the HUD with sample values for its editor
++		if( !HudStyle_IsHidden() )
++			DrawSampleHUD( flTime );
++	}
++	else if( m_pCvarDraw->value )
+ 	{
+ 		HUDLIST *pList = m_pHudList;
+ 
+@@ -217,6 +275,16 @@ int CHud::Redraw( float flTime, int intermission )
+ 		}
+ 	}
+ 
++	if( !HudStyle_IsHidden() )
++	{
++		DrawMapFrame();
++
++		if( m_pCvarDraw->value )
++			PerfPanel_Draw();
++	}
++
++	HudStyle_SendParts();
++
+ 	if( cl_lw && cl_lw->value != 1.0f )
+ 	{
+ 		char things[18];
+diff --git a/cl_dll/hud_safearea.cpp b/cl_dll/hud_safearea.cpp
+index b2123e5..e13b639 100644
+--- a/cl_dll/hud_safearea.cpp
++++ b/cl_dll/hud_safearea.cpp
+@@ -18,6 +18,7 @@
+ #define SAFE_MAX_PART		0.25f
+ 
+ static cvar_t *hud_safearea = NULL;
++static cvar_t *hud_safezone = NULL;
+ static cvar_t *touch_enable = NULL;
+ 
+ // left, top, right, bottom of the window as the parts of its size, the engine updates them every frame
+@@ -69,6 +70,11 @@ void HUD_SafeAreaInsets( int &left, int &top, int &right, int &bottom )
+ 	bottom = s_iInset[3];
+ }
+ 
++void HUD_SafeAreaCurrent( int &dx, int &dy )
++{
++	HUD_SafeAreaOffset( s_iAnchor, dx, dy );
++}
++
+ static void CurrentOffset( int &dx, int &dy )
+ {
+ 	HUD_SafeAreaOffset( s_iAnchor, dx, dy );
+@@ -165,6 +171,9 @@ void HUD_SafeAreaInit( void )
+ 
+ 	hud_safearea = gEngfuncs.pfnRegisterVariable( "hud_safearea", "-1", FCVAR_ARCHIVE );
+ 
++	// the safe zone that the player chooses in the menu: percents of the width and of the height from every edge
++	hud_safezone = gEngfuncs.pfnRegisterVariable( "hud_safezone", "0", FCVAR_ARCHIVE );
++
+ 	s_pfnFillRGBA = gEngfuncs.pfnFillRGBA;
+ 	s_pfnFillRGBABlend = gEngfuncs.pfnFillRGBABlend;
+ 	s_pfnSPR_Draw = gEngfuncs.pfnSPR_Draw;
+@@ -231,6 +240,11 @@ void HUD_SafeAreaThink( void )
+ 		if( iInset < iMargin )
+ 			iInset = iMargin;
+ 
++		int iZone = (int)( hud_safezone->value * iSize / 100.0f + 0.5f );
++
++		if( iInset < iZone )
++			iInset = iZone;
++
+ 		if( iInset > (int)( iSize * SAFE_MAX_PART ) )
+ 			iInset = (int)( iSize * SAFE_MAX_PART );
+ 
+diff --git a/cl_dll/hud_safearea.h b/cl_dll/hud_safearea.h
+index dd7d17a..27f50f3 100644
+--- a/cl_dll/hud_safearea.h
++++ b/cl_dll/hud_safearea.h
+@@ -34,6 +34,9 @@ int HUD_SafeAnchor( int anchor );
+ // how far the anchor moves a drawing: to the right and down
+ void HUD_SafeAreaOffset( int anchor, int &dx, int &dy );
+ 
++// the offset of the current anchor, for the drawings that do not go through gEngfuncs
++void HUD_SafeAreaCurrent( int &dx, int &dy );
++
+ // the insets of the edges, for the menus that are not drawn by the HUD
+ void HUD_SafeAreaInsets( int &left, int &top, int &right, int &bottom );
+ 
+diff --git a/cl_dll/hud_style.cpp b/cl_dll/hud_style.cpp
+new file mode 100644
+index 0000000..32b2a98
+--- /dev/null
++++ b/cl_dll/hud_style.cpp
+@@ -0,0 +1,768 @@
++//
++// hud_style.cpp
++//
++// see hud_style.h
++//
++
++#include <stdio.h>
++#include <string.h>
++#include <math.h>
++
++#include "hud.h"
++#include "cl_util.h"
++#include "cl_dll.h"
++#include "triangleapi.h"
++#include "hud_safearea.h"
++#include "hud_style.h"
++
++extern int g_iAlive;
++extern int g_iDeadFlag;
++
++static cvar_t *hud_style;
++static cvar_t *hud_color;
++static cvar_t *hud_saturation;
++static cvar_t *hud_panel;
++static cvar_t *hud_alpha;
++static cvar_t *hud_editor;
++static cvar_t *_hudrects;
++static cvar_t *cl_colorblind;
++static cvar_t *cl_background;
++
++static hudtheme_t s_Theme;
++static float s_flAlpha = 1.0f;
++static float s_flScale = 1.0f;
++static int s_iScreenTall = 0;
++
++static int s_iParts[NUM_HUDPARTS][4];
++static double s_flPartsTime = 0.0;
++
++//
++// The text: the library of the menu draws fonts of Windows at any size and lends them to the game through this interface. Only the
++// order of the functions matters, the ones that are not used keep their place.
++//
++struct menufont_t
++{
++	menufont_t( const char *name, int height, int thickness ) : pszName( name ), iTall( height ), iWeight( thickness ), iFlags( 0 ), iBlur( 0 ),
++		flBrighten( 1.0f ), iOutline( 0 ), iScanOffset( 0 ), flScanScale( 0.7f ), iForceHandle( -1 ) {}
++
++	const char *pszName;
++	int iTall, iWeight, iFlags;
++	int iBlur;
++	float flBrighten;
++	int iOutline;
++	int iScanOffset;
++	float flScanScale;
++	int iForceHandle;
++};
++
++class IMenuText
++{
++public:
++	virtual ~IMenuText() {}
++
++	virtual bool Unused_Initialize( void *factory ) = 0;
++	virtual const char *Unused_L( const char *text ) = 0;
++	virtual bool Unused_IsActive( void ) = 0;
++	virtual bool Unused_IsMainMenuActive( void ) = 0;
++	virtual void Unused_Key( int key, int down ) = 0;
++	virtual void Unused_MouseMove( int x, int y ) = 0;
++	virtual int BuildFont( menufont_t &font ) = 0;
++	virtual void Unused_GetCharABCWide( int font, int ch, int &a, int &b, int &c ) = 0;
++	virtual int GetFontTall( int font ) = 0;
++	virtual int GetCharacterWidth( int font, int ch, int size ) = 0;
++	virtual void Unused_GetTextSize( int font, const char *text, int *wide, int *tall, int size ) = 0;
++	virtual int Unused_GetTextHeight( int font, const char *text, int size ) = 0;
++	virtual int DrawCharacter( int font, int ch, int x, int y, int size, const unsigned int color, bool additive ) = 0;
++};
++
++typedef void *( *MenuFactory_t )( const char *name, int *returnCode );
++
++#define HUD_FONT		"Trebuchet MS"
++#define HUD_FONT_WEIGHT	700
++#define FONT_EXTRA_TALL	6	// the library makes its fonts higher than asked by this
++#define MAX_HUD_FONTS	24
++
++static IMenuText *s_pMenuText = NULL;
++
++static struct
++{
++	int iTall;	// asked, in the pixels of the screen
++	int iHandle;
++	int iRealTall;
++} s_Fonts[MAX_HUD_FONTS];
++static int s_iNumFonts = 0;
++
++static void FindMenuText( void )
++{
++	static bool bDone = false;
++
++	if( bDone )
++		return;
++
++	bDone = true;
++
++	if( !gMobileEngfuncs || !gMobileEngfuncs->pfnGetNativeObject )
++		return;
++
++	MenuFactory_t pfnFactory = (MenuFactory_t)gMobileEngfuncs->pfnGetNativeObject( "MenuFactory" );
++
++	if( pfnFactory )
++		s_pMenuText = (IMenuText *)pfnFactory( "GameMenuExports001", NULL );
++}
++
++// the index in s_Fonts, -1: the console font has to be used
++static int FindFont( int iTall )
++{
++	if( !s_pMenuText )
++		return -1;
++
++	if( iTall < FONT_EXTRA_TALL + 2 )
++		iTall = FONT_EXTRA_TALL + 2;
++
++	int i;
++
++	for( i = 0; i < s_iNumFonts; i++ )
++	{
++		if( s_Fonts[i].iTall != iTall )
++			continue;
++
++		// the menu deletes every font when the size of the window changes
++		if( s_pMenuText->GetFontTall( s_Fonts[i].iHandle ) == s_Fonts[i].iRealTall )
++			return i;
++
++		break;
++	}
++
++	if( i == MAX_HUD_FONTS )
++		return MAX_HUD_FONTS - 1;
++
++	menufont_t font( HUD_FONT, iTall - FONT_EXTRA_TALL, HUD_FONT_WEIGHT );
++	int iHandle = s_pMenuText->BuildFont( font );
++
++	if( iHandle <= 0 )
++	{
++		s_pMenuText = NULL;
++		return -1;
++	}
++
++	s_Fonts[i].iTall = iTall;
++	s_Fonts[i].iHandle = iHandle;
++	s_Fonts[i].iRealTall = s_pMenuText->GetFontTall( iHandle );
++
++	if( i == s_iNumFonts )
++		s_iNumFonts++;
++
++	return i;
++}
++
++// The next character of a text, 0 at the end; the color codes are skipped, a byte that is not UTF-8 is a character
++static int NextChar( const char *&psz )
++{
++	while( IsColorString( psz ) )
++		psz += 2;
++
++	const unsigned char *p = (const unsigned char *)psz;
++
++	if( !p[0] )
++		return 0;
++
++	if( p[0] >= 0xC2 && p[0] <= 0xDF && ( p[1] & 0xC0 ) == 0x80 )
++	{
++		psz += 2;
++		return ( ( p[0] & 0x1F ) << 6 ) | ( p[1] & 0x3F );
++	}
++
++	if( p[0] >= 0xE0 && p[0] <= 0xEF && ( p[1] & 0xC0 ) == 0x80 && ( p[2] & 0xC0 ) == 0x80 )
++	{
++		psz += 3;
++		return ( ( p[0] & 0x0F ) << 12 ) | ( ( p[1] & 0x3F ) << 6 ) | ( p[2] & 0x3F );
++	}
++
++	psz++;
++	return p[0];
++}
++
++static int RealTextWidth( int iFont, const char *pszText )
++{
++	int iWide = 0;
++
++	while( int ch = NextChar( pszText ) )
++		iWide += s_pMenuText->GetCharacterWidth( s_Fonts[iFont].iHandle, ch, 0 );
++
++	return iWide;
++}
++
++static int ToScreen( float v )
++{
++	return (int)( v * s_flScale + 0.5f );
++}
++
++int HudTextWidth( const char *pszText, int size )
++{
++	int iFont = FindFont( ToScreen( size ) );
++
++	if( iFont >= 0 )
++		return (int)( RealTextWidth( iFont, pszText ) / s_flScale + 0.999f );
++
++	int w, h;
++	gEngfuncs.pfnDrawConsoleStringLen( pszText, &w, &h );
++	return w;
++}
++
++void HudText( int x, int y, int w, int h, const char *pszText, int size, const hudcolor_t &color, int align )
++{
++	int iFont = FindFont( ToScreen( size ) );
++	int iAlpha = (int)( color.a * s_flAlpha );
++
++	if( iFont < 0 )
++	{
++		int iWide, iTall;
++
++		gEngfuncs.pfnDrawConsoleStringLen( pszText, &iWide, &iTall );
++
++		if( align == HUDTEXT_RIGHT )
++			x += w - iWide;
++		else if( align == HUDTEXT_CENTER )
++			x += ( w - iWide ) / 2;
++
++		gEngfuncs.pfnDrawSetTextColor( color.r / 255.0f, color.g / 255.0f, color.b / 255.0f );
++		gEngfuncs.pfnDrawConsoleString( x, y + ( h - iTall ) / 2, pszText );
++		return;
++	}
++
++	int dx, dy;
++
++	HUD_SafeAreaCurrent( dx, dy );
++
++	int iHandle = s_Fonts[iFont].iHandle;
++	int iX = ToScreen( x + dx );
++	int iY = ToScreen( y + dy ) + ( ToScreen( h ) - s_Fonts[iFont].iRealTall ) / 2;
++
++	if( align != HUDTEXT_LEFT )
++	{
++		int iFree = ToScreen( w ) - RealTextWidth( iFont, pszText );
++
++		iX += ( align == HUDTEXT_RIGHT ) ? iFree : iFree / 2;
++	}
++
++	unsigned int iColor = ( (unsigned int)iAlpha << 24 ) | ( color.r << 16 ) | ( color.g << 8 ) | color.b;
++	unsigned int iShadow = (unsigned int)( iAlpha * 3 / 4 ) << 24;
++
++	while( int ch = NextChar( pszText ) )
++	{
++		int iWide = s_pMenuText->GetCharacterWidth( iHandle, ch, 0 );
++
++		if( ch > ' ' )
++		{
++			s_pMenuText->DrawCharacter( iHandle, ch, iX + 1, iY + 1, 0, iShadow, false );
++			s_pMenuText->DrawCharacter( iHandle, ch, iX, iY, 0, iColor, false );
++		}
++
++		iX += iWide;
++	}
++}
++
++//
++// The style
++//
++hudcolor_t HudColor( int r, int g, int b, int a )
++{
++	hudcolor_t color = { r, g, b, a };
++
++	return color;
++}
++
++static float Limit( float flMin, float fl, float flMax )
++{
++	return fl < flMin ? flMin : ( fl > flMax ? flMax : fl );
++}
++
++void HudStyle_Init( void )
++{
++	hud_style = CVAR_CREATE( "hud_style", "0", FCVAR_ARCHIVE );
++	hud_color = CVAR_CREATE( "hud_color", "208 162 76", FCVAR_ARCHIVE );
++	hud_saturation = CVAR_CREATE( "hud_saturation", "100", FCVAR_ARCHIVE );
++	hud_panel = CVAR_CREATE( "hud_panel", "75", FCVAR_ARCHIVE );
++	hud_alpha = CVAR_CREATE( "hud_alpha", "1", FCVAR_ARCHIVE );
++	hud_editor = CVAR_CREATE( "hud_editor", "0", 0 );
++	_hudrects = CVAR_CREATE( "_hudrects", "", 0 );
++	CVAR_CREATE( "gui_bg_alpha", "50", FCVAR_ARCHIVE );
++	CVAR_CREATE( "hud_scoreboard_avatars", "1", FCVAR_ARCHIVE );
++	cl_colorblind = CVAR_CREATE( "cl_colorblind", "0", FCVAR_ARCHIVE );
++	cl_background = gEngfuncs.pfnGetCvarPointer( "cl_background" );
++}
++
++void HudStyle_Frame( void )
++{
++	FindMenuText();
++
++	// hud_scale makes the screen of the HUD smaller than the real one
++	float flWide = CVAR_GET_FLOAT( "vid_width" );
++
++	s_flScale = ( flWide > 0.0f && ScreenWidth > 0 ) ? flWide / ScreenWidth : 1.0f;
++
++	// the sizes of the old window are not needed any more
++	if( s_iScreenTall != (int)( ScreenHeight * s_flScale ) )
++	{
++		s_iScreenTall = (int)( ScreenHeight * s_flScale );
++		s_iNumFonts = 0;
++	}
++
++	s_flAlpha = Limit( 0.2f, hud_alpha->value, 1.0f );
++
++	int r = 208, g = 162, b = 76;
++
++	sscanf( hud_color->string, "%d %d %d", &r, &g, &b );
++
++	float flColor = Limit( 0.0f, hud_saturation->value, 100.0f ) / 100.0f;
++	float flGray = ( 30.0f * r + 59.0f * g + 11.0f * b ) / 100.0f;
++
++	r = (int)Limit( 0.0f, flGray + ( r - flGray ) * flColor, 255.0f );
++	g = (int)Limit( 0.0f, flGray + ( g - flGray ) * flColor, 255.0f );
++	b = (int)Limit( 0.0f, flGray + ( b - flGray ) * flColor, 255.0f );
++
++	s_Theme.accent = HudColor( r, g, b );
++	s_Theme.text = HudColor( HUDPAL_TEXT );
++	s_Theme.muted = HudColor( HUDPAL_MUTED );
++	s_Theme.stamina = HudColor( HUDPAL_STAMINA );
++	s_Theme.plate = HudColor( HUDPAL_BACK, (int)( 255.0f * Limit( 0.0f, hud_panel->value, 100.0f ) / 100.0f ) );
++}
++
++// Custom also changes the scoreboard and the menus of the game
++bool HudStyle_IsCustom( void )
++{
++	return hud_style && (int)hud_style->value > HUDSTYLE_CLASSIC;
++}
++
++const hudtheme_t &HudStyle_Theme( void )
++{
++	return s_Theme;
++}
++
++int HudStyle_Editor( void )
++{
++	return hud_editor ? (int)hud_editor->value : HUDEDIT_OFF;
++}
++
++bool HudStyle_IsMenuMap( void )
++{
++	return cl_background && cl_background->value != 0.0f;
++}
++
++bool HudStyle_IsHidden( void )
++{
++	return HudStyle_IsMenuMap() && HudStyle_Editor() != HUDEDIT_SAMPLE;
++}
++
++bool HudStyle_Colorblind( void )
++{
++	return cl_colorblind && cl_colorblind->value != 0.0f;
++}
++
++bool HudStyle_TeamColor( int iTeam, int &r, int &g, int &b )
++{
++	static const int iColors[2][3] = { { HUDPAL_ALLIES }, { HUDPAL_AXIS } };
++	static const int iColorblind[2][3] = { { 86, 160, 233 }, { 240, 150, 30 } };
++
++	if( iTeam != 1 && iTeam != 2 )
++		return false;
++
++	if( !HudStyle_Colorblind() && !HudStyle_IsCustom() )
++		return false;
++
++	const int *pColor = HudStyle_Colorblind() ? iColorblind[iTeam - 1] : iColors[iTeam - 1];
++
++	r = pColor[0];
++	g = pColor[1];
++	b = pColor[2];
++
++	return true;
++}
++
++float HudStyle_Scale( void )
++{
++	return s_flScale;
++}
++
++//
++// The drawing
++//
++void HudFill( int x, int y, int w, int h, const hudcolor_t &color )
++{
++	int iAlpha = (int)( color.a * s_flAlpha );
++
++	if( w > 0 && h > 0 && iAlpha > 0 )
++		gEngfuncs.pfnFillRGBABlend( x, y, w, h, color.r, color.g, color.b, iAlpha );
++}
++
++void HudFrame( int x, int y, int w, int h, const hudcolor_t &color )
++{
++	HudFill( x, y, w, 1, color );
++	HudFill( x, y + h - 1, w, 1, color );
++	HudFill( x, y + 1, 1, h - 2, color );
++	HudFill( x + w - 1, y + 1, 1, h - 2, color );
++}
++
++bool HudWhiteTexture( void )
++{
++	// the handles of the sprites change with the map, SPR_Load finds the one that is loaded
++	HSPRITE hWhite = SPR_Load( "sprites/white.spr" );
++	model_s *pWhite = hWhite ? (model_s *)gEngfuncs.GetSpritePointer( hWhite ) : NULL;
++
++	return pWhite && gEngfuncs.pTriAPI->SpriteTexture( pWhite, 0 );
++}
++
++static bool StartShape( const hudcolor_t &color )
++{
++	if( !HudWhiteTexture() )
++		return false;
++
++	gEngfuncs.pTriAPI->RenderMode( kRenderTransAlpha );
++	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
++	gEngfuncs.pTriAPI->Color4f( color.r / 255.0f, color.g / 255.0f, color.b / 255.0f, color.a * s_flAlpha / 255.0f );
++
++	return true;
++}
++
++static void ShapeVertex( float x, float y )
++{
++	gEngfuncs.pTriAPI->TexCoord2f( 0.5f, 0.5f );
++	gEngfuncs.pTriAPI->Vertex3f( x * s_flScale, y * s_flScale, 0.0f );
++}
++
++void HudPolygon( const float *pPoints, int iPoints, const hudcolor_t &color )
++{
++	int dx, dy;
++
++	HUD_SafeAreaCurrent( dx, dy );
++
++	if( !StartShape( color ) )
++		return;
++
++	gEngfuncs.pTriAPI->Begin( TRI_POLYGON );
++
++	for( int i = 0; i < iPoints; i++ )
++		ShapeVertex( pPoints[i * 2] + dx, pPoints[i * 2 + 1] + dy );
++
++	gEngfuncs.pTriAPI->End();
++	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
++}
++
++void HudRing( float x, float y, float flRadius, float flThick, float flPart, const hudcolor_t &color )
++{
++	int dx, dy;
++	int iSteps = (int)( 40.0f * Limit( 0.0f, flPart, 1.0f ) + 0.5f );
++
++	HUD_SafeAreaCurrent( dx, dy );
++	x += dx;
++	y += dy;
++
++	if( iSteps < 1 || !StartShape( color ) )
++		return;
++
++	gEngfuncs.pTriAPI->Begin( TRI_QUAD_STRIP );
++
++	for( int i = 0; i <= iSteps; i++ )
++	{
++		float flAngle = flPart * 6.2831853f * i / iSteps;
++		float s = sinf( flAngle );
++		float c = -cosf( flAngle );
++
++		ShapeVertex( x + s * flRadius, y + c * flRadius );
++		ShapeVertex( x + s * ( flRadius - flThick ), y + c * ( flRadius - flThick ) );
++	}
++
++	gEngfuncs.pTriAPI->End();
++	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
++}
++
++// The engine does not scale the sprites of the HUD, it clips them: the triangles do, in the pixels of the screen
++void HudIcon( int hSprite, const wrect_t &area, int x, int y, int w, int h, float flFrom, float flTo, int r, int g, int b )
++{
++	model_s *pModel = (model_s *)gEngfuncs.GetSpritePointer( hSprite );
++	float flWide = (float)SPR_Width( hSprite, 0 );
++	float flTall = (float)SPR_Height( hSprite, 0 );
++
++	if( !pModel || flWide <= 0.0f || flTall <= 0.0f || flTo <= flFrom )
++		return;
++
++	if( !gEngfuncs.pTriAPI->SpriteTexture( pModel, 0 ) )
++		return;
++
++	int dx, dy;
++
++	HUD_SafeAreaCurrent( dx, dy );
++
++	float x0 = ( x + dx + w * flFrom ) * s_flScale;
++	float x1 = ( x + dx + w * flTo ) * s_flScale;
++	float y0 = ( y + dy ) * s_flScale;
++	float y1 = ( y + dy + h ) * s_flScale;
++	float flAreaWide = (float)( area.right - area.left );
++	float s0 = ( area.left + flAreaWide * flFrom ) / flWide;
++	float s1 = ( area.left + flAreaWide * flTo ) / flWide;
++	float t0 = area.top / flTall;
++	float t1 = area.bottom / flTall;
++
++	gEngfuncs.pTriAPI->RenderMode( kRenderTransAlpha );
++	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
++	gEngfuncs.pTriAPI->Color4f( r / 255.0f, g / 255.0f, b / 255.0f, s_flAlpha );
++	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
++	gEngfuncs.pTriAPI->TexCoord2f( s0, t0 );
++	gEngfuncs.pTriAPI->Vertex3f( x0, y0, 0.0f );
++	gEngfuncs.pTriAPI->TexCoord2f( s1, t0 );
++	gEngfuncs.pTriAPI->Vertex3f( x1, y0, 0.0f );
++	gEngfuncs.pTriAPI->TexCoord2f( s1, t1 );
++	gEngfuncs.pTriAPI->Vertex3f( x1, y1, 0.0f );
++	gEngfuncs.pTriAPI->TexCoord2f( s0, t1 );
++	gEngfuncs.pTriAPI->Vertex3f( x0, y1, 0.0f );
++	gEngfuncs.pTriAPI->End();
++	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
++}
++
++//
++// The editor of the menu
++//
++void HudPart( int iPart, int x, int y, int w, int h )
++{
++	int dx, dy;
++
++	if( HudStyle_Editor() == HUDEDIT_OFF )
++		return;
++
++	HUD_SafeAreaCurrent( dx, dy );
++
++	s_iParts[iPart][0] = ToScreen( x + dx );
++	s_iParts[iPart][1] = ToScreen( y + dy );
++	s_iParts[iPart][2] = ToScreen( w );
++	s_iParts[iPart][3] = ToScreen( h );
++}
++
++void HudStyle_SendParts( void )
++{
++	if( HudStyle_Editor() != HUDEDIT_OFF )
++	{
++		double flTime = PerfPanel_Time();
++
++		if( flTime - s_flPartsTime >= 0.1 )
++		{
++			char szParts[512];
++			int iLength = 0;
++
++			szParts[0] = '\0';
++			s_flPartsTime = flTime;
++
++			for( int i = 0; i < NUM_HUDPARTS; i++ )
++			{
++				const int *p = s_iParts[i];
++
++				if( p[2] > 0 )
++					iLength += snprintf( szParts + iLength, sizeof( szParts ) - iLength, "%d %d %d %d %d;", i, p[0], p[1], p[2], p[3] );
++			}
++
++			if( strcmp( szParts, _hudrects->string ) )
++				gEngfuncs.Cvar_Set( "_hudrects", szParts );
++		}
++	}
++
++	memset( s_iParts, 0, sizeof( s_iParts ) );
++}
++
++// The player of the sample is alive and healthy, in the team of the allies
++CHudSample::CHudSample( void )
++{
++	m_iUser1 = g_iUser1;
++	m_iUser2 = g_iUser2;
++	m_iVuser1x = g_iVuser1x;
++	m_iVuser1z = g_iVuser1z;
++	m_iDeadFlag = g_iDeadFlag;
++	m_iAlive = g_iAlive;
++	m_iTeam = g_iTeamNumber;
++	m_iClass = g_iPlayerClass;
++	m_iHide = gHUD.m_iHideHUDDisplay;
++	m_iWeaponBits = gHUD.m_iWeaponBits;
++	m_bInfiniteLives = gHUD.m_bInfiniteLives;
++	m_flStamina = g_fStamina;
++
++	g_iUser1 = g_iUser2 = g_iVuser1x = g_iVuser1z = g_iDeadFlag = 0;
++	g_iAlive = 1;
++	g_iTeamNumber = 1;
++	g_iPlayerClass = 1;
++	gHUD.m_iHideHUDDisplay = 0;
++	gHUD.m_iWeaponBits = 1;
++	gHUD.m_bInfiniteLives = true;
++	g_fStamina = 75.0f;
++}
++
++CHudSample::~CHudSample( void )
++{
++	g_iUser1 = m_iUser1;
++	g_iUser2 = m_iUser2;
++	g_iVuser1x = m_iVuser1x;
++	g_iVuser1z = m_iVuser1z;
++	g_iDeadFlag = m_iDeadFlag;
++	g_iAlive = m_iAlive;
++	g_iTeamNumber = m_iTeam;
++	g_iPlayerClass = m_iClass;
++	gHUD.m_iHideHUDDisplay = m_iHide;
++	gHUD.m_iWeaponBits = m_iWeaponBits;
++	gHUD.m_bInfiniteLives = m_bInfiniteLives;
++	g_fStamina = m_flStamina;
++}
++
++//
++// The parts of the custom style, the caller has set the anchor: dark plates between two lines of the accent
++//
++#define HEALTH_WIDE		120
++#define HEALTH_TALL		54
++#define PLATE_TALL		36
++
++static void Plate( int x, int y, int w, int h )
++{
++	HudFill( x, y, w, h, s_Theme.plate );
++	HudFill( x, y, w, 1, s_Theme.accent );
++	HudFill( x, y + h - 1, w, 1, s_Theme.accent );
++}
++
++static void Bar( int x, int y, int w, int h, float flPart, const hudcolor_t &color )
++{
++	HudFill( x, y, w, h, HudColor( 255, 255, 255, 45 ) );
++	HudFill( x, y, (int)( w * Limit( 0.0f, flPart, 1.0f ) + 0.5f ), h, color );
++}
++
++void HudCustom_Health( int iHealth, float flStamina )
++{
++	const int x = HUD_MARGIN;
++	const int y = ScreenHeight - HUD_MARGIN - HEALTH_TALL;
++	const int iFigureWide = 42, iFigureTall = 44;
++	const int iTextX = x + 54;
++	const int iTextWide = HEALTH_WIDE - 54 - 8;
++	const int iOverlay = gHUD.GetSpriteIndex( "hud_health_overlay" );
++	char sz[16];
++
++	iHealth = (int)Limit( 0.0f, (float)iHealth, 100.0f );
++	flStamina = Limit( 0.0f, flStamina, 100.0f );
++
++	const hudcolor_t color = iHealth <= 25 ? HudColor( HUDPAL_ERROR ) : s_Theme.accent;
++
++	Plate( x, y, HEALTH_WIDE, HEALTH_TALL );
++
++	// the soldier of DoD: the sprite covers everything around him, he is filled from the feet
++	if( iOverlay >= 0 )
++	{
++		const int iFull = ( iFigureTall * iHealth + 50 ) / 100;
++
++		HudFill( x + 6, y + 5, iFigureWide, iFigureTall - iFull, HudColor( HUDPAL_BORDER ) );
++		HudFill( x + 6, y + 5 + iFigureTall - iFull, iFigureWide, iFull, color );
++		HudIcon( gHUD.GetSprite( iOverlay ), gHUD.GetSpriteRect( iOverlay ), x + 6, y + 5, iFigureWide, iFigureTall, 0.0f, 1.0f, 255, 150, 160 );
++	}
++
++	snprintf( sz, sizeof( sz ), "%d", iHealth );
++	HudText( iTextX, y + 3, iTextWide, 28, sz, 27, iHealth <= 25 ? color : s_Theme.text );
++	HudPart( HUDPART_HEALTH, x, y, HEALTH_WIDE, 40 );
++
++	Bar( iTextX, y + 33, iTextWide, 5, iHealth / 100.0f, color );
++	Bar( iTextX, y + 42, iTextWide, 4, flStamina / 100.0f, flStamina < 25.0f ? HudColor( HUDPAL_ERROR ) : s_Theme.stamina );
++	HudPart( HUDPART_STAMINA, iTextX, y + 40, iTextWide, 8 );
++}
++
++void HudCustom_Reinforcements( int iMinutes, int iSeconds, bool bHealthShown )
++{
++	const int iWide = 84;
++	const int x = HUD_MARGIN + ( bHealthShown ? HEALTH_WIDE + 8 : 0 );
++	const int y = ScreenHeight - HUD_MARGIN - PLATE_TALL;
++	const int iSprite = gHUD.GetSpriteIndex( "hud_reinforcements" );
++	char sz[16];
++
++	Plate( x, y, iWide, PLATE_TALL );
++
++	// the watch of the panel of the original
++	if( iSprite >= 0 )
++	{
++		wrect_t area = gHUD.GetSpriteRect( iSprite );
++
++		area.left += 85;
++		area.right = area.left + 32;
++		area.top += 17;
++		area.bottom = area.top + 32;
++
++		HudIcon( gHUD.GetSprite( iSprite ), area, x + 6, y + 6, 24, 24 );
++	}
++
++	snprintf( sz, sizeof( sz ), "%d:%02d", iMinutes, iSeconds );
++	HudText( x + 34, y, iWide - 38, PLATE_TALL, sz, 20, s_Theme.text, HUDTEXT_CENTER );
++	HudPart( HUDPART_REINFORCEMENTS, x, y, iWide, PLATE_TALL );
++}
++
++void HudCustom_ObjTimer( int y, int iMinutes, int iSeconds )
++{
++	const int iWide = 70;
++	const int x = ( ScreenWidth - iWide ) / 2;
++	char sz[16];
++
++	snprintf( sz, sizeof( sz ), "%d:%02d", iMinutes, iSeconds );
++
++	Plate( x, y, iWide, 26 );
++	HudText( x, y, iWide, 26, sz, 20, s_Theme.text, HUDTEXT_CENTER );
++	HudPart( HUDPART_OBJTIMER, x, y, iWide, 26 );
++}
++
++// a round: the case and the bullet, the ones that were fired are dark
++static void DrawRound( int x, int y, bool bFull )
++{
++	const float bullet[] = { (float)x, y + 7.0f, x + 1.0f, y + 3.0f, x + 2.5f, (float)y, x + 4.0f, y + 3.0f, x + 5.0f, y + 7.0f };
++
++	HudPolygon( bullet, 5, bFull ? HudColor( 181, 118, 60 ) : HudColor( 0, 0, 0, 120 ) );
++	HudFill( x, y + 8, 5, 14, bFull ? s_Theme.accent : HudColor( 0, 0, 0, 120 ) );
++}
++
++#define MAX_ROUNDS		8
++
++void HudCustom_Ammo( int iClip, int iClipMax, int iReserve )
++{
++	const int y = ScreenHeight - HUD_MARGIN - PLATE_TALL;
++	char sz[16];
++
++	if( iClip < 0 )
++		iClip = 0;
++
++	// the grenades have only how many there are
++	if( iClipMax <= 0 )
++	{
++		const int iWide = 66;
++		const int x = ScreenWidth - HUD_MARGIN - iWide;
++
++		Plate( x, y, iWide, PLATE_TALL );
++		HudRing( x + 18.0f, y + 20.0f, 8.0f, 8.0f, 1.0f, s_Theme.accent );
++		HudFill( x + 15, y + 7, 6, 5, s_Theme.accent );
++		HudFill( x + 22, y + 8, 4, 2, s_Theme.accent );
++
++		snprintf( sz, sizeof( sz ), "x%d", iReserve );
++		HudText( x + 30, y, iWide - 36, PLATE_TALL, sz, 24, s_Theme.text, HUDTEXT_CENTER );
++		HudPart( HUDPART_AMMO, x, y, iWide, PLATE_TALL );
++		return;
++	}
++
++	// every round of a small clip, the part that is left of a large one
++	const int iRounds = iClipMax < MAX_ROUNDS ? iClipMax : MAX_ROUNDS;
++	const int iFull = iClip >= iClipMax ? iRounds : ( iClip * iRounds + iClipMax - 1 ) / iClipMax;
++	const int iRoundsWide = iRounds * 7 - 2;
++	const int iClipWide = HudTextWidth( iClipMax > 99 ? "000" : "00", 27 );
++	const int iReserveWide = HudTextWidth( "/ 000", 17 );
++	const int iWide = 10 + iRoundsWide + 8 + iClipWide + 5 + iReserveWide + 8;
++	int x = ScreenWidth - HUD_MARGIN - iWide;
++
++	Plate( x, y, iWide, PLATE_TALL );
++	HudPart( HUDPART_AMMO, x, y, iWide, PLATE_TALL );
++	x += 10;
++
++	for( int i = 0; i < iRounds; i++ )
++		DrawRound( x + i * 7, y + 7, i < iFull );
++
++	x += iRoundsWide + 8;
++	snprintf( sz, sizeof( sz ), "%d", iClip );
++	HudText( x, y, iClipWide, PLATE_TALL, sz, 27, iClip > 0 ? s_Theme.text : HudColor( HUDPAL_ERROR ), HUDTEXT_RIGHT );
++
++	x += iClipWide + 5;
++	snprintf( sz, sizeof( sz ), "/ %d", iReserve );
++	HudText( x, y + 3, iReserveWide, PLATE_TALL, sz, 17, s_Theme.muted );
++}
+diff --git a/cl_dll/hud_style.h b/cl_dll/hud_style.h
+new file mode 100644
+index 0000000..af81999
+--- /dev/null
++++ b/cl_dll/hud_style.h
+@@ -0,0 +1,171 @@
++//
++// hud_style.h
++//
++// The styles of the HUD (hud_style): Classic is the original HUD and none of its drawing goes through this file, Custom has scalable
++// numbers and icons in the color of the player.
++//
++// The positions are the ones of the HUD (ScreenWidth x ScreenHeight, hud_scale included) and follow the anchor of the safe area, like
++// the sprites. The text is drawn at the real size of the screen with the fonts of the menu library; without it, with the console font.
++//
++
++#ifndef HUD_STYLE_H
++#define HUD_STYLE_H
++
++#include "wrect.h"
++
++enum
++{
++	HUDSTYLE_CLASSIC = 0,
++	HUDSTYLE_CUSTOM = 2	// the number of CS:OPS, 1 is Custom too
++};
++
++// hud_editor: the settings pages of the menu show the game behind them
++enum
++{
++	HUDEDIT_OFF = 0,
++	HUDEDIT_GAME,	// in a game, with its HUD
++	HUDEDIT_SAMPLE,	// the map behind the menu, the HUD has sample values
++	HUDEDIT_NOHUD	// the map behind the menu, without the HUD (the page of the weapon)
++};
++
++// the parts that the editor of the menu outlines, the numbers are the ones of its _hudrects
++enum
++{
++	HUDPART_MINIMAP = 0,
++	HUDPART_OBJECTIVES,
++	HUDPART_OBJTIMER,
++	HUDPART_REINFORCEMENTS,
++	HUDPART_HEALTH,
++	HUDPART_STAMINA,
++	HUDPART_AMMO,
++	HUDPART_KILLFEED,
++	NUM_HUDPARTS
++};
++
++enum
++{
++	HUDTEXT_LEFT = 0,
++	HUDTEXT_CENTER,
++	HUDTEXT_RIGHT
++};
++
++// The palette of DoD:OPS, the only place of the client with its colors: brown leather, olive and brass
++#define HUDPAL_BACK		23, 20, 15
++#define HUDPAL_PANEL	34, 30, 23
++#define HUDPAL_SURFACE	57, 52, 38
++#define HUDPAL_SELECTED	78, 74, 48
++#define HUDPAL_BORDER	106, 97, 71
++#define HUDPAL_ACCENT	208, 162, 76
++#define HUDPAL_TEXT		239, 231, 211
++#define HUDPAL_MUTED	189, 177, 150
++#define HUDPAL_STAMINA	126, 154, 160
++#define HUDPAL_OK		140, 184, 104
++#define HUDPAL_ERROR	214, 92, 74
++#define HUDPAL_ALLIES	140, 170, 100
++#define HUDPAL_AXIS		206, 92, 74
++
++struct hudcolor_t
++{
++	int r, g, b, a;
++};
++
++// the colors of the current style
++struct hudtheme_t
++{
++	hudcolor_t plate;
++	hudcolor_t accent;
++	hudcolor_t text;
++	hudcolor_t muted;
++	hudcolor_t stamina;
++};
++
++#define HUD_MARGIN		12	// from the edges of the screen
++#define HUD_FLAG_SIZE	24
++
++void HudStyle_Init( void );
++
++// once per frame before the HUD is drawn
++void HudStyle_Frame( void );
++
++bool HudStyle_IsCustom( void );
++const hudtheme_t &HudStyle_Theme( void );
++
++int HudStyle_Editor( void );
++
++// the map behind the menu: the HUD is not drawn there, but for the sample of the editor
++bool HudStyle_IsMenuMap( void );
++bool HudStyle_IsHidden( void );
++
++// orange and blue teams instead of red and green
++bool HudStyle_Colorblind( void );
++
++// the color of a team in the current style, false: the one of the original
++bool HudStyle_TeamColor( int iTeam, int &r, int &g, int &b );
++
++// the pixels of the screen in a pixel of the HUD
++float HudStyle_Scale( void );
++
++hudcolor_t HudColor( int r, int g, int b, int a = 255 );
++
++void HudFill( int x, int y, int w, int h, const hudcolor_t &color );
++// an area with the corners in x, y pairs; a part of a ring from the top clockwise (0 to 1)
++void HudPolygon( const float *pPoints, int iPoints, const hudcolor_t &color );
++void HudRing( float x, float y, float flRadius, float flThick, float flPart, const hudcolor_t &color );
++
++// selects a white texture for the triangles
++bool HudWhiteTexture( void );
++
++void HudFrame( int x, int y, int w, int h, const hudcolor_t &color );
++
++// the text is centered vertically in the height of its rectangle; size is the height of the line
++void HudText( int x, int y, int w, int h, const char *pszText, int size, const hudcolor_t &color, int align = HUDTEXT_LEFT );
++int HudTextWidth( const char *pszText, int size );
++
++// a sprite of the HUD at another size, the part of its width from flFrom to flTo
++void HudIcon( int hSprite, const wrect_t &area, int x, int y, int w, int h, float flFrom = 0.0f, float flTo = 1.0f, int r = 255, int g = 255, int b = 255 );
++
++// tells the editor where a part is
++void HudPart( int iPart, int x, int y, int w, int h );
++void HudStyle_SendParts( void );
++
++// the parts of the custom style
++void HudCustom_Health( int iHealth, float flStamina );
++void HudCustom_Reinforcements( int iMinutes, int iSeconds, bool bHealthShown );
++void HudCustom_ObjTimer( int y, int iMinutes, int iSeconds );
++void HudCustom_Ammo( int iClip, int iClipMax, int iReserve );	// iClipMax 0: grenades
++
++// While it exists the elements see a player that is alive: the sample of the editor is drawn on the map behind the menu
++class CHudSample
++{
++public:
++	CHudSample( void );
++	~CHudSample( void );
++
++private:
++	int m_iUser1, m_iUser2, m_iVuser1x, m_iVuser1z, m_iDeadFlag, m_iAlive, m_iTeam, m_iClass, m_iHide, m_iWeaponBits;
++	bool m_bInfiniteLives;
++	float m_flStamina;
++};
++
++// FPS, ping and the rest (cl_perfpanel)
++void PerfPanel_Init( void );
++void PerfPanel_Draw( void );
++double PerfPanel_Time( void );
++
++// the crosshair of xhair_*
++void XHair_Init( void );
++bool XHair_Enabled( void );
++
++// flStill: the gap of the weapon from its accuracy, flMove: what the movement adds to it; both in the pixels of 640x480
++void XHair_Draw( float flStill, float flMove );
++
++//
++// The weapon on the screen (viewmodel.cpp)
++//
++void ViewModel_Init( void );
++void ViewModel_AddOffset( float *origin, const float *forward, const float *right, const float *up );
++bool ViewModel_IsPreview( void );
++float ViewModel_PreviewSpeed( void );
++void ViewModel_Preview( struct cl_entity_s *pView );
++
++#endif // HUD_STYLE_H
+diff --git a/cl_dll/perf_panel.cpp b/cl_dll/perf_panel.cpp
+new file mode 100644
+index 0000000..793525b
+--- /dev/null
++++ b/cl_dll/perf_panel.cpp
+@@ -0,0 +1,216 @@
++//
++// perf_panel.cpp
++//
++// The performance panel (cl_perfpanel): 1 shows the frames per second, 2 adds the 1% low, the frame time, the ping, the loss and the
++// choke. The numbers change twice a second.
++//
++
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++#include <chrono>
++
++#include "hud.h"
++#include "cl_util.h"
++#include "cl_dll.h"
++#include "hud_safearea.h"
++#include "hud_style.h"
++
++#define PERF_FRAMES		1024	// the frames of the 1% low
++#define PERF_PERIOD		0.5
++#define PERF_ROW		16
++
++static cvar_t *cl_perfpanel;
++static cvar_t *cl_perfpanel_x;
++static cvar_t *cl_perfpanel_y;
++
++static float s_flFrames[PERF_FRAMES];
++static int s_iNextFrame = 0;
++static int s_iNumFrames = 0;
++
++static double s_flLastFrame = 0.0;
++static double s_flPeriodStart = 0.0;
++static int s_iPeriodFrames = 0;
++
++static int s_iFPS = 0;
++static int s_iLowFPS = 0;
++static float s_flFrameTime = 0.0f;
++
++// the time of the game stops and slows down, this one does not
++double PerfPanel_Time( void )
++{
++	using namespace std::chrono;
++
++	static const steady_clock::time_point start = steady_clock::now();
++
++	return duration<double>( steady_clock::now() - start ).count();
++}
++
++void PerfPanel_Init( void )
++{
++	cl_perfpanel = CVAR_CREATE( "cl_perfpanel", "0", FCVAR_ARCHIVE );
++	cl_perfpanel_x = CVAR_CREATE( "cl_perfpanel_x", "-8", FCVAR_ARCHIVE );
++	cl_perfpanel_y = CVAR_CREATE( "cl_perfpanel_y", "4", FCVAR_ARCHIVE );
++}
++
++static int CompareLongest( const void *a, const void *b )
++{
++	float fa = *(const float *)a;
++	float fb = *(const float *)b;
++
++	return fa < fb ? 1 : ( fa > fb ? -1 : 0 );
++}
++
++static void CountFrame( void )
++{
++	double flNow = PerfPanel_Time();
++	double flFrame = flNow - s_flLastFrame;
++
++	s_flLastFrame = flNow;
++
++	// the panel was off or the game was loading: start again
++	if( flFrame <= 0.0 || flFrame > 1.0 )
++	{
++		s_iNextFrame = s_iNumFrames = 0;
++		s_iPeriodFrames = 0;
++		s_flPeriodStart = flNow;
++		return;
++	}
++
++	s_flFrames[s_iNextFrame] = (float)flFrame;
++	s_iNextFrame = ( s_iNextFrame + 1 ) % PERF_FRAMES;
++
++	if( s_iNumFrames < PERF_FRAMES )
++		s_iNumFrames++;
++
++	s_iPeriodFrames++;
++
++	double flPeriod = flNow - s_flPeriodStart;
++
++	if( flPeriod < PERF_PERIOD )
++		return;
++
++	s_iFPS = (int)( s_iPeriodFrames / flPeriod + 0.5 );
++	s_flFrameTime = (float)( flPeriod * 1000.0 / s_iPeriodFrames );
++	s_iPeriodFrames = 0;
++	s_flPeriodStart = flNow;
++
++	// the average of the longest hundredth of the frames
++	static float flSorted[PERF_FRAMES];
++	int iCount = s_iNumFrames / 100;
++	float flSum = 0.0f;
++
++	if( iCount < 1 )
++		iCount = 1;
++
++	memcpy( flSorted, s_flFrames, s_iNumFrames * sizeof( float ) );
++	qsort( flSorted, s_iNumFrames, sizeof( float ), CompareLongest );
++
++	for( int i = 0; i < iCount; i++ )
++		flSum += flSorted[i];
++
++	s_iLowFPS = (int)( iCount / flSum + 0.5f );
++}
++
++static hudcolor_t Grade( bool bGood, bool bFair )
++{
++	if( bGood )
++		return HudColor( HUDPAL_OK );
++
++	return bFair ? HudColor( 230, 196, 80 ) : HudColor( HUDPAL_ERROR );
++}
++
++void PerfPanel_Draw( void )
++{
++	struct { const char *pszName; char szValue[16]; hudcolor_t color; } rows[6];
++	int iRows = 0;
++	int iMode = (int)cl_perfpanel->value;
++
++	if( iMode <= 0 )
++		return;
++
++	CountFrame();
++
++	const hudcolor_t text = HudColor( HUDPAL_TEXT );
++
++	rows[iRows].pszName = "FPS";
++	snprintf( rows[iRows].szValue, sizeof( rows[iRows].szValue ), "%d", s_iFPS );
++	rows[iRows++].color = Grade( s_iFPS >= 60, s_iFPS >= 30 );
++
++	if( iMode > 1 )
++	{
++		static cvar_t *cl_netchoke = gEngfuncs.pfnGetCvarPointer( "cl_netchoke" );
++		hud_player_info_t info;
++		cl_entity_t *pLocal = gEngfuncs.GetLocalPlayer();
++
++		memset( &info, 0, sizeof( info ) );
++
++		if( pLocal && pLocal->index > 0 )
++			gEngfuncs.pfnGetPlayerInfo( pLocal->index, &info );
++
++		int iChoke = cl_netchoke ? (int)cl_netchoke->value : 0;
++
++		rows[iRows].pszName = "1% low";
++		snprintf( rows[iRows].szValue, sizeof( rows[iRows].szValue ), "%d", s_iLowFPS );
++		rows[iRows++].color = Grade( s_iLowFPS >= 60, s_iLowFPS >= 30 );
++
++		rows[iRows].pszName = "Frame";
++		snprintf( rows[iRows].szValue, sizeof( rows[iRows].szValue ), "%.1f ms", s_flFrameTime );
++		rows[iRows++].color = text;
++
++		rows[iRows].pszName = "Ping";
++		snprintf( rows[iRows].szValue, sizeof( rows[iRows].szValue ), "%d ms", info.ping );
++		rows[iRows++].color = Grade( info.ping < 60, info.ping < 120 );
++
++		rows[iRows].pszName = "Loss";
++		snprintf( rows[iRows].szValue, sizeof( rows[iRows].szValue ), "%d %%", info.packetloss );
++		rows[iRows++].color = Grade( info.packetloss == 0, info.packetloss < 5 );
++
++		rows[iRows].pszName = "Choke";
++		snprintf( rows[iRows].szValue, sizeof( rows[iRows].szValue ), "%d %%", iChoke );
++		rows[iRows++].color = Grade( iChoke == 0, iChoke < 10 );
++	}
++
++	const int iWide = iMode > 1 ? 118 : 66;
++	const int iTall = iRows * PERF_ROW + 8;
++	int x = (int)cl_perfpanel_x->value;
++	int y = (int)cl_perfpanel_y->value;
++	int iAnchor = SAFE_NONE;
++
++	// a negative position is from the right or the bottom edge
++	if( x < 0 )
++	{
++		int iMapX, iMapY, iMapWide, iMapTall;
++
++		x += ScreenWidth - iWide;
++		iAnchor |= SAFE_RIGHT;
++
++		// not over the minimap
++		gHUD.GetMapBounds( iMapX, iMapY, iMapWide, iMapTall );
++
++		if( gHUD.GetMinimapState() == 2 && y >= 0 && y < iMapY + iMapTall && x + iWide > iMapX )
++			x = iMapX - iWide - 8;
++	}
++	else
++		iAnchor |= SAFE_LEFT;
++
++	if( y < 0 )
++	{
++		y += ScreenHeight - iTall;
++		iAnchor |= SAFE_BOTTOM;
++	}
++	else
++		iAnchor |= SAFE_TOP;
++
++	CSafeAnchor anchor( iAnchor );
++
++	HudFill( x, y, iWide, iTall, HudColor( HUDPAL_BACK, 165 ) );
++
++	for( int i = 0; i < iRows; i++ )
++	{
++		int iRowY = y + 4 + i * PERF_ROW;
++
++		HudText( x + 8, iRowY, iWide - 16, PERF_ROW, rows[i].pszName, 14, HudColor( HUDPAL_MUTED ) );
++		HudText( x + 8, iRowY, iWide - 16, PERF_ROW, rows[i].szValue, 14, rows[i].color, HUDTEXT_RIGHT );
++	}
++}
+diff --git a/cl_dll/vgui/dodclientscoreboard.cpp b/cl_dll/vgui/dodclientscoreboard.cpp
+index 8d7d3a4..cf7312e 100644
+--- a/cl_dll/vgui/dodclientscoreboard.cpp
++++ b/cl_dll/vgui/dodclientscoreboard.cpp
+@@ -22,16 +22,22 @@
+ 
+ #include <string.h>
+ #include <stdio.h>
++#include <stdlib.h>
++
++#include <VGUI_SurfaceBase.h>
+ 
+ #include "hud.h"
+ #include "cl_util.h"
+ #include "const.h"
+ #include "dod_localize.h"
++#include "hud_style.h"
++#include "vgui_loadtga.h"
+ 
+ #include "vgui_defaultinputsignal.h"
+ 
+ #include "vgui/vgui_TeamFortressViewport.h"
+ #include "vgui/dodmenu.h"
++#include "vgui/dodrespage.h"
+ #include "vgui/dodclientscoreboard.h"
+ 
+ namespace
+@@ -74,6 +80,9 @@ const float SMALL_FONT_SHIFT = 1.3f;
+ // GetTeamColor: team1 (the allies), team2 (the axis) and the others (the spectators)
+ void GetTeamColor( int iTeam, int &r, int &g, int &b )
+ {
++	if( HudStyle_TeamColor( iTeam, r, g, b ) )
++		return;
++
+ 	if( iTeam == 1 )
+ 	{
+ 		r = 76;
+@@ -94,6 +103,50 @@ void GetTeamColor( int iTeam, int &r, int &g, int &b )
+ 	}
+ }
+ 
++// The Steam avatars of the custom style: the server gives the number of the account in the userinfo (*sid), the engine asks the
++// broker of Steam for the picture (cl_steam_avatar) and it comes as avatars/<number>.tga
++const int MAX_AVATARS = 64;
++const double AVATAR_RETRY = 0.5;	// seconds
++const double AVATAR_GIVEUP = 20.0;
++
++struct Avatar_t
++{
++	char szId[24];
++	int iTexture;
++	double flAsked;
++	double flNextTry;
++};
++
++Avatar_t s_Avatars[MAX_AVATARS];
++
++// The avatar of an account, the oldest one gives its place; a texture is used again by the next account
++Avatar_t *FindAvatar( const char *pszId, double flTime )
++{
++	Avatar_t *pOldest = &s_Avatars[0];
++
++	for( int i = 0; i < MAX_AVATARS; i++ )
++	{
++		if( !strcmp( s_Avatars[i].szId, pszId ) )
++			return &s_Avatars[i];
++
++		if( s_Avatars[i].flAsked < pOldest->flAsked )
++			pOldest = &s_Avatars[i];
++	}
++
++	char szCommand[64];
++
++	strncpy( pOldest->szId, pszId, sizeof( pOldest->szId ) - 1 );
++	pOldest->szId[sizeof( pOldest->szId ) - 1] = '\0';
++	pOldest->iTexture = 0;
++	pOldest->flAsked = flTime;
++	pOldest->flNextTry = flTime;
++
++	snprintf( szCommand, sizeof( szCommand ), "cl_steam_avatar %s\n", pOldest->szId );
++	gEngfuncs.pfnClientCmd( szCommand );
++
++	return pOldest;
++}
++
+ // The wheel of the mouse scrolls the list
+ class CScoreWheelSignal : public vgui::CDefaultInputSignal
+ {
+@@ -338,6 +391,7 @@ void ScorePanel::AddTeam( int iTeam )
+ 
+ 		DoD_ConvertText( info.name, line.szName, sizeof( line.szName ), HUD_ShowColorCodes() );
+ 
++		line.iPlayer = iPlayer;
+ 		line.bThisPlayer = info.thisplayer != 0;
+ 		line.iScore = extra.objscore;
+ 		line.iFrags = extra.frags;
+@@ -452,6 +506,15 @@ void ScorePanel::paintBackground( void )
+ 
+ 	getPaintSize( wide, tall );
+ 
++	if( HudStyle_IsCustom() )
++	{
++		drawSetColor( HUDPAL_BACK, DoD_CustomBackAlpha() );
++		drawFilledRect( 0, 0, wide, tall );
++		drawSetColor( HUDPAL_ACCENT, 0 );
++		drawFilledRect( 0, 0, wide, 2 );
++		return;
++	}
++
+ 	// the alpha of VGUI1 is the transparency: 127 is the alpha 128
+ 	drawSetColor( 0, 0, 0, 127 );
+ 	drawFilledRect( 0, 0, wide, DODMENU_SIZE( TOPBAR_TALL ) );
+@@ -465,6 +528,56 @@ void ScorePanel::paintBackground( void )
+ 	drawFilledRect( 0, tall - 1, wide, tall );
+ }
+ 
++// false when the player has no avatar: a bot, a player without Steam or a picture that has not come
++bool ScorePanel::DrawAvatar( int iPlayer, int x, int y, int iSize )
++{
++	const char *pszId = gEngfuncs.PlayerInfo_ValueForKey( iPlayer, "*sid" );
++
++	if( !pszId || !getSurfaceBase() )
++		return false;
++
++	// the text comes from the server: only an account of Steam, 17 digits
++	if( strlen( pszId ) != 17 || strspn( pszId, "0123456789" ) != 17 || strncmp( pszId, "7656", 4 ) )
++		return false;
++
++	double flTime = PerfPanel_Time();
++	Avatar_t *pAvatar = FindAvatar( pszId, flTime );
++
++	if( !pAvatar->iTexture && flTime >= pAvatar->flNextTry && flTime < pAvatar->flAsked + AVATAR_GIVEUP )
++	{
++		char szFile[64];
++
++		pAvatar->flNextTry = flTime + AVATAR_RETRY;
++		snprintf( szFile, sizeof( szFile ), "avatars/%s.tga", pAvatar->szId );
++
++		vgui::BitmapTGA *pBitmap = vgui_LoadTGA( szFile );
++
++		if( pBitmap )
++		{
++			int iWide, iTall;
++
++			pBitmap->getSize( iWide, iTall );
++
++			if( iWide > 0 && iTall > 0 )
++			{
++				pAvatar->iTexture = getSurfaceBase()->createNewTextureID();
++				drawSetTextureRGBA( pAvatar->iTexture, (const char *)DoD_GetBitmapPixels( pBitmap ), iWide, iTall );
++			}
++
++			delete pBitmap;
++		}
++	}
++
++	if( !pAvatar->iTexture )
++		return false;
++
++	drawSetColor( 255, 255, 255, 0 );
++	drawSetTexture( pAvatar->iTexture );
++	drawTexturedRect( x, y, x + iSize, y + iSize );
++
++	return true;
++}
++
+ // Text in a row: the top of the text is centered in the height of the row
+ // A color code changes the color of the text after it, the code itself is not drawn
+ void ScorePanel::DrawText( vgui::Font *pFont, int x, int y, int iRowHeight, const char *pszText, bool bRight, int r, int g, int b )
+@@ -583,6 +696,13 @@ void ScorePanel::paint( void )
+ 					DrawText( pHeaderFont, xPing, ySmall, iHeight, sz, true, r, g, b );
+ 				}
+ 
++				// the custom style has a band in the color of the team too
++				if( HudStyle_IsCustom() )
++				{
++					drawSetColor( r, g, b, 215 );
++					drawFilledRect( 0, y, wide, y + iHeight );
++				}
++
+ 				drawSetColor( r, g, b, 0 );
+ 				drawFilledRect( 0, y + iHeight - 1, wide, y + iHeight );
+ 			}
+@@ -597,7 +717,34 @@ void ScorePanel::paint( void )
+ 					drawFilledRect( iInset, y, wide - iInset, y + iHeight );
+ 				}
+ 
+-				DrawText( pRowFont, DODMENU_SIZE( COLUMN_NAME + NAME_INSET ), y, iHeight, line.szName, false, r, g, b );
++				int xPlayer = DODMENU_SIZE( COLUMN_NAME + NAME_INSET );
++
++				if( HudStyle_IsCustom() )
++				{
++					static cvar_t *hud_scoreboard_avatars = gEngfuncs.pfnGetCvarPointer( "hud_scoreboard_avatars" );
++					int iSize = iHeight - 4;
++
++					if( hud_scoreboard_avatars && hud_scoreboard_avatars->value )
++					{
++						// the names start at the same place with and without an avatar
++						if( !DrawAvatar( line.iPlayer, xPlayer, y + 2, iSize ) )
++						{
++							drawSetColor( r, g, b, 190 );
++							drawFilledRect( xPlayer, y + 2, xPlayer + iSize, y + 2 + iSize );
++						}
++
++						xPlayer += iSize + DODMENU_SIZE( 4 );
++					}
++
++					// the rows are in the color of the text, the dead ones are dim; the team is the color of its band
++					const int iLight = line.szStatus[0] && g_PlayerExtraInfo[line.iPlayer].dead ? 60 : 100;
++
++					r = DoD_MenuColor( MENUCOLOR_BRIGHT, 0 ) * iLight / 100;
++					g = DoD_MenuColor( MENUCOLOR_BRIGHT, 1 ) * iLight / 100;
++					b = DoD_MenuColor( MENUCOLOR_BRIGHT, 2 ) * iLight / 100;
++				}
++
++				DrawText( pRowFont, xPlayer, y, iHeight, line.szName, false, r, g, b );
+ 
+ 				if( line.iType == LINE_PLAYER )
+ 				{
+diff --git a/cl_dll/vgui/dodclientscoreboard.h b/cl_dll/vgui/dodclientscoreboard.h
+index 15ca2cb..d6f04ca 100644
+--- a/cl_dll/vgui/dodclientscoreboard.h
++++ b/cl_dll/vgui/dodclientscoreboard.h
+@@ -79,10 +79,12 @@ private:
+ 		int iFrags;
+ 		int iDeaths;
+ 		int iPing;
++		int iPlayer;	// 0: not a player
+ 	};
+ 
+ 	Line_t *AddLine( int iType, int iTeam );
+ 	void AddTeam( int iTeam );
++	bool DrawAvatar( int iPlayer, int x, int y, int iSize );
+ 	void SortPlayers( int *piPlayers, int iCount );
+ 	void Layout( void );
+ 
+diff --git a/cl_dll/vgui/dodmenu.cpp b/cl_dll/vgui/dodmenu.cpp
+index 81b2be3..76ef89a 100644
+--- a/cl_dll/vgui/dodmenu.cpp
++++ b/cl_dll/vgui/dodmenu.cpp
+@@ -11,6 +11,7 @@
+ #include "cl_util.h"
+ #include "dod_localize.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ 
+ #include "vgui/dodmenu.h"
+ 
+@@ -40,28 +41,65 @@ const FontInfo_t s_FontInfo[NUM_DODFONTS] =
+ 	{ "DefaultVerySmall", "Courier New", 11, 0, DODMENU_FONT_SCALE }
+ };
+ 
+-vgui::Font *s_pFonts[NUM_DODFONTS];
+-int s_iFontHeight = 0;
++// The same fonts of the custom style, one face without serifs: it is wider than Times New Roman
++const FontInfo_t s_CustomFontInfo[NUM_DODFONTS] =
++{
++	{ "ClassMenuDefault", "Trebuchet MS", 15, 400, 0.78f },
++	{ "ClassMenuTitleFont", "Trebuchet MS", 20, 700, 0.78f },
++	{ "ClassMenuBoldFont", "Trebuchet MS", 11, 700, 0.84f },
++	{ "ClassMenuBodyFont", "Trebuchet MS", 13, 400, 0.78f },
++	{ "Default", "Trebuchet MS", 13, 400, 0.88f },
++	{ "DefaultVerySmall", "Trebuchet MS", 11, 700, 1.0f }
++};
++
++vgui::Font *s_pFonts[2][NUM_DODFONTS];
++int s_iFontHeight[2] = { 0, 0 };
++
++}
++
++int DoD_MenuColor( int iColor, int iChannel )
++{
++	static const int iClassic[NUM_MENUCOLORS][3] = { { 64, 52, 36 }, { 55, 43, 29 }, { 175, 127, 1 }, { 255, 255, 255 }, { 255, 176, 0 } };
++	static const int iCustom[NUM_MENUCOLORS][3] = { { HUDPAL_BORDER }, { HUDPAL_SURFACE }, { HUDPAL_SELECTED }, { HUDPAL_TEXT }, { HUDPAL_ACCENT } };
++
++	return HudStyle_IsCustom() ? iCustom[iColor][iChannel] : iClassic[iColor][iChannel];
++}
++
++int DoD_CustomBackAlpha( void )
++{
++	static cvar_t *gui_bg_alpha = gEngfuncs.pfnGetCvarPointer( "gui_bg_alpha" );
++	float fl = gui_bg_alpha ? gui_bg_alpha->value / 100.0f : 0.5f;
++
++	if( fl < 0.0f )
++		fl = 0.0f;
++	else if( fl > 1.0f )
++		fl = 1.0f;
+ 
++	// the text has to stay readable over the game in the middle of the slider: 50 is 75% opaque
++	return (int)( 255.0f * ( 1.0f - fl ) * ( 1.0f - fl ) );
+ }
+ 
+ vgui::Font *DoD_GetMenuFont( int iFont )
+ {
+-	if( s_iFontHeight != ScreenHeight )
++	// the fonts of both styles are kept, the style can change in the game
++	const int iStyle = HudStyle_IsCustom() ? 1 : 0;
++	const FontInfo_t *pInfo = iStyle ? s_CustomFontInfo : s_FontInfo;
++
++	if( s_iFontHeight[iStyle] != ScreenHeight )
+ 	{
+-		s_iFontHeight = ScreenHeight;
++		s_iFontHeight[iStyle] = ScreenHeight;
+ 
+ 		for( int i = 0; i < NUM_DODFONTS; i++ )
+ 		{
+ 			// the text of the original is about 12% smaller than the tall of the scheme scaled with the height of the
+ 			// screen (measured on the screenshots at 1920x1200: the title is 44 pixels with the tall 20)
+-			int iTall = (int)( DODMENU_SIZE( s_FontInfo[i].iTall ) * s_FontInfo[i].flScale + 0.5f );
++			int iTall = (int)( DODMENU_SIZE( pInfo[i].iTall ) * pInfo[i].flScale + 0.5f );
+ 
+-			s_pFonts[i] = new vgui::Font( s_FontInfo[i].pszFace, NULL, 0, iTall, 0, 0, s_FontInfo[i].iWeight, false, false, false, false );
++			s_pFonts[iStyle][i] = new vgui::Font( pInfo[i].pszFace, NULL, 0, iTall, 0, 0, pInfo[i].iWeight, false, false, false, false );
+ 		}
+ 	}
+ 
+-	return s_pFonts[iFont];
++	return s_pFonts[iStyle][iFont];
+ }
+ 
+ void DoD_GetMenuSafeArea( int &x, int &wide )
+@@ -80,7 +118,7 @@ int DoD_MenuSafeKey( void )
+ 
+ 	DoD_GetMenuSafeArea( x, wide );
+ 
+-	return ( x << 16 ) | ( wide & 0xFFFF );
++	return ( HudStyle_IsCustom() ? 0x40000000 : 0 ) | ( x << 16 ) | ( wide & 0xFFFF );
+ }
+ 
+ int DoD_FindMenuFont( const char *pszSchemeName )
+@@ -306,6 +344,18 @@ void CDoDMenuPanel::paintBackground( void )
+ 	int iCutY = DODMENU_SIZE( 416 );
+ 	int iBottomY = DODMENU_SIZE( 438 );
+ 
++	// the custom style: one plain panel with a line of the accent at the top
++	if( HudStyle_IsCustom() )
++	{
++		int iRight = DODMENU_SIZE( 588 );
++
++		drawSetColor( HUDPAL_BACK, DoD_CustomBackAlpha() );
++		drawFilledRect( iLeft, iTopY, iRight, iBottomY );
++		drawSetColor( HUDPAL_ACCENT, 0 );
++		drawFilledRect( iLeft, iTopY, iRight, iTopY + 2 );
++		return;
++	}
++
+ 	drawSetColor( 0, 0, 0, 0 );
+ 
+ 	// the top polygon, its right edge goes from 406 to 428
+@@ -329,6 +379,9 @@ void CDoDMenuPanel::paintBackground( void )
+ 
+ void DoD_GetTeamColor( int iTeam, int &r, int &g, int &b )
+ {
++	if( HudStyle_TeamColor( iTeam, r, g, b ) )
++		return;
++
+ 	switch( iTeam )
+ 	{
+ 	case 1:	// team1
+diff --git a/cl_dll/vgui/dodmenu.h b/cl_dll/vgui/dodmenu.h
+index 3e201fb..9836e00 100644
+--- a/cl_dll/vgui/dodmenu.h
++++ b/cl_dll/vgui/dodmenu.h
+@@ -18,12 +18,28 @@
+ // height of the screen, 0.88 is measured on the screenshots of the original
+ #define DODMENU_FONT_SCALE 0.88f
+ 
+-// The colors of ClientScheme.res; the alpha of VGUI1 is the transparency, 0 is opaque
+-#define DODCOLOR_DARK		64, 52, 36	// ClassMenuDark: dividers, borders, tracks
+-#define DODCOLOR_BUTTON		55, 43, 29	// the background of a button (not ClassMenuDark)
+-#define DODCOLOR_LIGHT		175, 127, 1	// ClassMenuLight: a button under the mouse, the bars
+-#define DODCOLOR_BRIGHT		255, 255, 255	// BrightControlText
+-#define DODCOLOR_TEXT		255, 176, 0	// BaseText
++// The colors of ClientScheme.res, or the ones of the custom style (hud_style.h); the alpha of VGUI1 is the transparency, 0 is opaque
++enum
++{
++	MENUCOLOR_DARK = 0,	// ClassMenuDark: dividers, borders, tracks
++	MENUCOLOR_BUTTON,	// the background of a button (not ClassMenuDark)
++	MENUCOLOR_LIGHT,	// ClassMenuLight: a button under the mouse, the bars
++	MENUCOLOR_BRIGHT,	// BrightControlText
++	MENUCOLOR_TEXT,	// BaseText
++	NUM_MENUCOLORS
++};
++
++int DoD_MenuColor( int iColor, int iChannel );
++
++#define DODCOLOR( color )	DoD_MenuColor( color, 0 ), DoD_MenuColor( color, 1 ), DoD_MenuColor( color, 2 )
++#define DODCOLOR_DARK		DODCOLOR( MENUCOLOR_DARK )
++#define DODCOLOR_BUTTON		DODCOLOR( MENUCOLOR_BUTTON )
++#define DODCOLOR_LIGHT		DODCOLOR( MENUCOLOR_LIGHT )
++#define DODCOLOR_BRIGHT		DODCOLOR( MENUCOLOR_BRIGHT )
++#define DODCOLOR_TEXT		DODCOLOR( MENUCOLOR_TEXT )
++
++// The transparency of the backgrounds of the custom style for VGUI1, from gui_bg_alpha (percent)
++int DoD_CustomBackAlpha( void );
+ 
+ // The fonts of the scheme (Times New Roman)
+ enum
+@@ -44,7 +60,7 @@ vgui::Font *DoD_GetMenuFont( int iFont );
+ // the HUD, hud_safearea.cpp) is left out. The top and the bottom stay, the layouts are scaled with the height
+ void DoD_GetMenuSafeArea( int &x, int &wide );
+ 
+-// The safe area as one number, a menu lays itself out again when it changes (the phone is turned)
++// The safe area and the style as one number, a menu lays itself out again when it changes (the phone is turned)
+ int DoD_MenuSafeKey( void );
+ 
+ // The index of a font by the name in the scheme, ClassMenuDefault when the name is unknown
+diff --git a/cl_dll/vgui/dodrespage.cpp b/cl_dll/vgui/dodrespage.cpp
+index 67fa2a0..9e7ba44 100644
+--- a/cl_dll/vgui/dodrespage.cpp
++++ b/cl_dll/vgui/dodrespage.cpp
+@@ -26,11 +26,17 @@ public:
+ 	}
+ };
+ 
++const unsigned char *DoD_GetBitmapPixels( vgui::BitmapTGA *pBitmap )
++{
++	return CBitmapAccess::GetPixels( pBitmap );
++}
++
+ CDoDImagePanel::CDoDImagePanel( int x, int y, int wide, int tall ) : Panel( x, y, wide, tall )
+ {
+ 	m_pBitmap = NULL;
+ 	m_iTexture = 0;
+ 	m_bFill = false;
++	m_iMenuColor = -1;
+ 
+ 	m_iFillColor[0] = 0;
+ 	m_iFillColor[1] = 0;
+@@ -59,6 +65,12 @@ void CDoDImagePanel::SetFillColor( int r, int g, int b )
+ 	m_iFillColor[2] = b;
+ }
+ 
++void CDoDImagePanel::SetFillMenuColor( int iColor )
++{
++	m_bFill = true;
++	m_iMenuColor = iColor;
++}
++
+ void CDoDImagePanel::paintBackground( void )
+ {
+ 	int wide, tall;
+@@ -69,7 +81,11 @@ void CDoDImagePanel::paintBackground( void )
+ 	getPaintSize( wide, tall );
+ 
+ 	// the alpha of VGUI1 is the transparency, 0 is opaque
+-	drawSetColor( m_iFillColor[0], m_iFillColor[1], m_iFillColor[2], 0 );
++	if( m_iMenuColor >= 0 )
++		drawSetColor( DODCOLOR( m_iMenuColor ), 0 );
++	else
++		drawSetColor( m_iFillColor[0], m_iFillColor[1], m_iFillColor[2], 0 );
++
+ 	drawFilledRect( 0, 0, wide, tall );
+ }
+ 
+@@ -147,23 +163,20 @@ static int GetAlignment( const char *pszAlignment )
+ }
+ 
+ // The color of a fill: a name of the scheme or r g b a, the hex values of the files are not a color there
+-static void GetFillColor( const char *pszColor, int &r, int &g, int &b, bool &bValid )
++static void GetFillColor( const char *pszColor, int &r, int &g, int &b, int &iMenuColor, bool &bValid )
+ {
+ 	int iAlpha;
+ 
+ 	bValid = true;
++	iMenuColor = -1;
+ 
+ 	if( !stricmp( pszColor, "ClassMenuDark" ) )
+ 	{
+-		r = 64;
+-		g = 52;
+-		b = 36;
++		iMenuColor = MENUCOLOR_DARK;
+ 	}
+ 	else if( !stricmp( pszColor, "ClassMenuLight" ) )
+ 	{
+-		r = 175;
+-		g = 127;
+-		b = 1;
++		iMenuColor = MENUCOLOR_LIGHT;
+ 	}
+ 	else if( strncmp( pszColor, "0x", 2 ) && sscanf( pszColor, "%d %d %d %d", &r, &g, &b, &iAlpha ) == 4 )
+ 	{
+@@ -215,15 +228,17 @@ void CDoDResPage::AddControl( CDoDKeyValues *pKeys )
+ 	else if( !stricmp( pszType, "ImagePanel" ) )
+ 	{
+ 		CDoDImagePanel *pImage = new CDoDImagePanel( 0, 0, 10, 10 );
+-		int r, g, b;
++		int r = 0, g = 0, b = 0, iMenuColor;
+ 		bool bValid;
+ 
+ 		if( pKeys->GetString( "image", "" )[0] )
+ 			pImage->SetImage( pKeys->GetString( "image" ) );
+ 
+-		GetFillColor( pKeys->GetString( "fillcolor", "" ), r, g, b, bValid );
++		GetFillColor( pKeys->GetString( "fillcolor", "" ), r, g, b, iMenuColor, bValid );
+ 
+-		if( bValid )
++		if( bValid && iMenuColor >= 0 )
++			pImage->SetFillMenuColor( iMenuColor );
++		else if( bValid )
+ 			pImage->SetFillColor( r, g, b );
+ 
+ 		pControl->iType = RESCONTROL_IMAGE;
+diff --git a/cl_dll/vgui/dodrespage.h b/cl_dll/vgui/dodrespage.h
+index a480f9a..5329a07 100644
+--- a/cl_dll/vgui/dodrespage.h
++++ b/cl_dll/vgui/dodrespage.h
+@@ -18,6 +18,9 @@
+ #include "vgui/dodscrollpanel.h"
+ #include "vgui/dodhtml.h"
+ 
++// The pixels of a TGA file
++const unsigned char *DoD_GetBitmapPixels( vgui::BitmapTGA *pBitmap );
++
+ // ImagePanel: a TGA file that is scaled to the size of the panel and/or a fill color
+ class CDoDImagePanel : public vgui::Panel
+ {
+@@ -26,6 +29,7 @@ public:
+ 
+ 	void SetImage( const char *pszFile );
+ 	void SetFillColor( int r, int g, int b );
++	void SetFillMenuColor( int iColor );
+ 
+ 	virtual void paintBackground( void );
+ 	virtual void paint( void );
+@@ -36,6 +40,7 @@ private:
+ 
+ 	bool m_bFill;
+ 	int m_iFillColor[3];
++	int m_iMenuColor;	// MENUCOLOR_*, it follows the style; -1: m_iFillColor
+ };
+ 
+ // ProgressBar of the original with the colors of DoDProgressBar: the dark track and the light bar
+diff --git a/cl_dll/vgui/dodteammenu.cpp b/cl_dll/vgui/dodteammenu.cpp
+index 15cab3f..d16af9a 100644
+--- a/cl_dll/vgui/dodteammenu.cpp
++++ b/cl_dll/vgui/dodteammenu.cpp
+@@ -34,6 +34,7 @@
+ #include "vgui/vgui_TeamFortressViewport.h"
+ #include "vgui/idodviewport.h"
+ #include "vgui/dodteammenu.h"
++#include "hud_style.h"
+ 
+ namespace
+ {
+@@ -372,7 +373,11 @@ void CDoDTeamMenu::UpdateNumOnTeamLabel( void )
+ 		else
+ 			DoD_GetLocalized( "Teamname_Spectators", szTeamName, sizeof( szTeamName ) );
+ 
+-		m_pNumOnTeam->setFgColor( s_iTeamColors[m_iActiveTeam][0], s_iTeamColors[m_iActiveTeam][1], s_iTeamColors[m_iActiveTeam][2], 0 );
++		int r = s_iTeamColors[m_iActiveTeam][0], g = s_iTeamColors[m_iActiveTeam][1], b = s_iTeamColors[m_iActiveTeam][2];
++
++		// the custom style and the colors for the color blind
++		HudStyle_TeamColor( m_iActiveTeam, r, g, b );
++		m_pNumOnTeam->setFgColor( r, g, b, 0 );
+ 
+ 		if( m_iActiveTeam == 3 )
+ 		{
+diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
+index 75bb8d1..3c3e9ab 100644
+--- a/cl_dll/view.cpp
++++ b/cl_dll/view.cpp
+@@ -8,6 +8,7 @@
+ // view/refresh setup functions
+ 
+ #include "hud.h"
++#include "hud_style.h"
+ #include "cl_util.h"
+ #include "cvardef.h"
+ #include "usercmd.h"
+@@ -168,6 +169,54 @@ float V_CalcBob( struct ref_params_s *pparams )
+ 	return bob;
+ }
+ 
++// the weapon of the menu moves as if the player walked or ran
++static float V_CalcPreviewBob( struct ref_params_s *pparams )
++{
++	vec3_t simvel;
++	int onground = pparams->onground;
++	float bob;
++
++	VectorCopy( pparams->simvel, simvel );
++
++	pparams->simvel[0] = ViewModel_PreviewSpeed();
++	pparams->simvel[1] = pparams->simvel[2] = 0.0f;
++	pparams->onground = 1;
++
++	bob = V_CalcBob( pparams );
++
++	VectorCopy( simvel, pparams->simvel );
++	pparams->onground = onground;
++
++	return bob;
++}
++
++// the weapon of the menu when the player has none: spectators and the map behind the menu
++static void V_PlacePreviewWeapon( struct ref_params_s *pparams )
++{
++	cl_entity_t *view = gEngfuncs.GetViewModel();
++	vec3_t forward, right, up;
++	float bob;
++
++	if( !view )
++		return;
++
++	bob = V_CalcPreviewBob( pparams );
++	AngleVectors( pparams->viewangles, forward, right, up );
++
++	VectorMA( pparams->vieworg, bob * 0.4f, forward, view->origin );
++	ViewModel_AddOffset( view->origin, forward, right, up );
++
++	// the pitch of the models is the other way round
++	view->angles[PITCH] = -pparams->viewangles[PITCH] - bob * 0.3f;
++	view->angles[YAW] = pparams->viewangles[YAW] - bob * 0.5f;
++	view->angles[ROLL] = pparams->viewangles[ROLL] - bob;
++
++	VectorCopy( view->angles, view->curstate.angles );
++	VectorCopy( view->angles, view->latched.prevangles );
++
++	ViewModel_Preview( view );
++}
++
+ /*
+ ===============
+ V_CalcRoll
+@@ -526,7 +575,7 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
+ 
+ 	// transform the view offset by the model's matrix to get the offset from
+ 	// model origin for the view
+-	bob = V_CalcBob( pparams );
++	bob = ViewModel_IsPreview() ? V_CalcPreviewBob( pparams ) : V_CalcBob( pparams );
+ 
+ 	// refresh position, the bob moves the view sideways
+ 	{
+@@ -754,6 +803,9 @@ void V_CalcNormalRefdef( struct ref_params_s *pparams )
+ 		view->origin[2] += 0.5f;
+ 	}
+ 
++	ViewModel_AddOffset( view->origin, pparams->forward, pparams->right, pparams->up );
++	ViewModel_Preview( view );
++
+ 	// Add in the punchangle, if any
+ 	VectorAdd( pparams->viewangles, pparams->punchangle, pparams->viewangles );
+ 
+@@ -1606,6 +1658,14 @@ void V_CalcSpectatorRefdef( struct ref_params_s * pparams )
+ 		// write back new values into pparams
+ 		VectorCopy( v_origin, pparams->vieworg );
+ 		VectorCopy( v_angles, pparams->viewangles );
++
++		if( g_iUser1 != OBS_IN_EYE )
++		{
++			if( ViewModel_IsPreview() )
++				V_PlacePreviewWeapon( pparams );
++			else
++				ViewModel_Preview( NULL );
++		}
+ 	}
+ 	else if( pparams->nextView == 1 )
+ 	{
+@@ -1717,6 +1777,8 @@ void V_Init( void )
+ 	cl_bobup = gEngfuncs.pfnRegisterVariable( "cl_bobup","0.5", 0 );
+ 	cl_waterdist = gEngfuncs.pfnRegisterVariable( "cl_waterdist","4", 0 );
+ 	cl_chasedist = gEngfuncs.pfnRegisterVariable( "cl_chasedist","112", 0 );
++
++	ViewModel_Init();
+ }
+ 
+ /*
+diff --git a/cl_dll/viewmodel.cpp b/cl_dll/viewmodel.cpp
+new file mode 100644
+index 0000000..766c426
+--- /dev/null
++++ b/cl_dll/viewmodel.cpp
+@@ -0,0 +1,180 @@
++//
++// viewmodel.cpp
++//
++// The place of the weapon on the screen (viewmodel_offset_*, viewmodel_fov is read by the renderer) and the weapon that the page
++// of the menu shows behind it (_vmp_weapon 1 to 4, _vmp_motion, vmp_shoot and vmp_reload).
++//
++
++#include "hud.h"
++#include "cl_util.h"
++#include "const.h"
++#include "cl_entity.h"
++#include "ref_params.h"
++#include "com_model.h"
++#include "studio.h"
++#include "r_studioint.h"
++#include "hud_style.h"
++
++extern engine_studio_api_t IEngineStudio;
++
++#define OFFSET_MAX		3.0f
++#define SPEED_WALK		130.0f
++#define SPEED_RUN		250.0f
++
++struct previewweapon_t
++{
++	const char *pszModel;
++	const char *pszSound;
++	int iIdle, iShoot, iReload, iDraw;
++};
++
++// the order of the page Weapon of the menu
++static const previewweapon_t s_Weapons[] =
++{
++	{ "models/v_garand.mdl", "weapons/garand_shoot.wav", 0, 1, 5, 6 },
++	{ "models/v_tommy.mdl", "weapons/thompson_shoot.wav", 0, 3, 1, 2 },
++	{ "models/v_98k.mdl", "weapons/kar_shoot.wav", 0, 1, 2, 3 },
++	{ "models/v_mp40.mdl", "weapons/mp40_shoot.wav", 0, 3, 1, 2 }
++};
++
++static cvar_t *viewmodel_offset_x, *viewmodel_offset_y, *viewmodel_offset_z;
++static cvar_t *_vmp_weapon, *_vmp_motion;
++
++static int s_iShown = 0;			// the weapon of the preview, from 1
++static model_s *s_pModel = NULL;
++static int s_iModelIndex = 0;
++static float s_flSequenceEnd = 0.0f;	// 0: the idle one, it loops
++static bool s_bShoot = false, s_bReload = false;
++
++static void Preview_Shoot_f( void )
++{
++	s_bShoot = true;
++}
++
++static void Preview_Reload_f( void )
++{
++	s_bReload = true;
++}
++
++void ViewModel_Init( void )
++{
++	// 0: the weapon has the FOV of the view, as in the original
++	gEngfuncs.pfnRegisterVariable( "viewmodel_fov", "0", FCVAR_ARCHIVE );
++
++	viewmodel_offset_x = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_x", "0", FCVAR_ARCHIVE );
++	viewmodel_offset_y = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_y", "0", FCVAR_ARCHIVE );
++	viewmodel_offset_z = gEngfuncs.pfnRegisterVariable( "viewmodel_offset_z", "0", FCVAR_ARCHIVE );
++
++	_vmp_weapon = gEngfuncs.pfnRegisterVariable( "_vmp_weapon", "0", 0 );
++	_vmp_motion = gEngfuncs.pfnRegisterVariable( "_vmp_motion", "0", 0 );
++
++	gEngfuncs.pfnAddCommand( "vmp_shoot", Preview_Shoot_f );
++	gEngfuncs.pfnAddCommand( "vmp_reload", Preview_Reload_f );
++}
++
++static float LimitOffset( const cvar_t *pCvar )
++{
++	float fl = pCvar->value;
++
++	return fl < -OFFSET_MAX ? -OFFSET_MAX : ( fl > OFFSET_MAX ? OFFSET_MAX : fl );
++}
++
++// to the right, forward and up
++void ViewModel_AddOffset( float *origin, const float *forward, const float *right, const float *up )
++{
++	const float x = LimitOffset( viewmodel_offset_x );
++	const float y = LimitOffset( viewmodel_offset_y );
++	const float z = LimitOffset( viewmodel_offset_z );
++
++	if( x == 0.0f && y == 0.0f && z == 0.0f )
++		return;
++
++	for( int i = 0; i < 3; i++ )
++		origin[i] += right[i] * x + forward[i] * y + up[i] * z;
++}
++
++bool ViewModel_IsPreview( void )
++{
++	int iWeapon = (int)_vmp_weapon->value;
++
++	return iWeapon >= 1 && iWeapon <= (int)( sizeof( s_Weapons ) / sizeof( s_Weapons[0] ) );
++}
++
++// the speed that moves the weapon in the preview
++float ViewModel_PreviewSpeed( void )
++{
++	switch( (int)_vmp_motion->value )
++	{
++	case 1: return SPEED_WALK;
++	case 2: return SPEED_RUN;
++	}
++
++	return 0.0f;
++}
++
++static void StartSequence( int iSequence, bool bIdle )
++{
++	float flLength = 1.0f;
++	studiohdr_t *pHeader = s_pModel ? (studiohdr_t *)IEngineStudio.Mod_Extradata( s_pModel ) : NULL;
++
++	if( pHeader && iSequence < pHeader->numseq )
++	{
++		const mstudioseqdesc_t *pSequence = (const mstudioseqdesc_t *)( (byte *)pHeader + pHeader->seqindex ) + iSequence;
++
++		if( pSequence->fps > 0.0f )
++			flLength = pSequence->numframes / pSequence->fps;
++	}
++
++	gEngfuncs.pfnWeaponAnim( iSequence, 0 );
++	s_flSequenceEnd = bIdle ? 0.0f : gEngfuncs.GetClientTime() + flLength;
++}
++
++// Every frame, after the place of the weapon is known
++void ViewModel_Preview( struct cl_entity_s *pView )
++{
++	if( !ViewModel_IsPreview() )
++	{
++		// the weapon of the player comes back with its idle sequence
++		if( s_iShown )
++			gEngfuncs.pfnWeaponAnim( 0, 0 );
++
++		s_iShown = 0;
++		s_pModel = NULL;
++		s_bShoot = s_bReload = false;
++		return;
++	}
++
++	const int iWeapon = (int)_vmp_weapon->value;
++	const previewweapon_t &weapon = s_Weapons[iWeapon - 1];
++
++	if( iWeapon != s_iShown )
++	{
++		s_iShown = iWeapon;
++		s_pModel = gEngfuncs.CL_LoadModel( weapon.pszModel, &s_iModelIndex );
++		StartSequence( weapon.iDraw, false );
++	}
++
++	if( !pView || !s_pModel )
++		return;
++
++	pView->model = s_pModel;
++	pView->curstate.modelindex = s_iModelIndex;
++	pView->curstate.body = 0;
++	pView->curstate.skin = 0;
++
++	if( s_bShoot )
++	{
++		StartSequence( weapon.iShoot, false );
++		gEngfuncs.pfnPlaySoundByName( (char *)weapon.pszSound, 1.0f );
++	}
++	else if( s_bReload )
++	{
++		StartSequence( weapon.iReload, false );
++	}
++	else if( s_flSequenceEnd > 0.0f && gEngfuncs.GetClientTime() > s_flSequenceEnd )
++	{
++		StartSequence( weapon.iIdle, true );
++	}
++
++	s_bShoot = s_bReload = false;
++}
+diff --git a/cl_dll/xhair.cpp b/cl_dll/xhair.cpp
+new file mode 100644
+index 0000000..97401d7
+--- /dev/null
++++ b/cl_dll/xhair.cpp
+@@ -0,0 +1,488 @@
++//
++// xhair.cpp
++//
++// The crosshair made of lines (xhair_enable 1) and its share codes. The crosshair of the original is drawn when it is off.
++//
++// A code is "XH-" and 17 bytes in base32 of Crockford in groups of 5. The bytes are the ones of CS:OPS, so the codes work in both games:
++// version 2, flags, gap * 10 (signed, the high byte first), size * 10, thickness * 10, outline, dynamic scale * 100, RGBA,
++// RGBA of the outline, checksum.
++// The codes of version 1 have no color of the outline (it is black) and are 13 bytes long.
++//
++
++#include <stdio.h>
++#include <string.h>
++#include <stdlib.h>
++#include <ctype.h>
++#include <math.h>
++
++#include "hud.h"
++#include "cl_util.h"
++#include "triangleapi.h"
++#include "hud_style.h"
++
++enum
++{
++	XF_ENABLE = 1,
++	XF_DOT = 2,
++	XF_T = 4,
++	XF_ADDITIVE = 8,
++	XF_DYNAMIC_MOVE = 16,
++	XF_WEAPON_GAP = 32,
++	XF_PAD_SAME_ALPHA = 64
++};
++
++#define CODE_BYTES		17
++#define CODE_BYTES_V1	13
++
++static cvar_t *xhair_enable, *xhair_gap, *xhair_size, *xhair_thick, *xhair_pad, *xhair_pad_color;
++static cvar_t *xhair_dot, *xhair_t, *xhair_dynamic_scale, *xhair_gap_useweaponvalue, *xhair_dynamic_move;
++static cvar_t *xhair_color, *xhair_additive;
++
++static int Clamp( int iMin, int i, int iMax )
++{
++	return i < iMin ? iMin : ( i > iMax ? iMax : i );
++}
++
++static int Round( float fl )
++{
++	return (int)floorf( fl + 0.5f );
++}
++
++// the numbers that are not in the text keep their value
++static void ReadColor( const cvar_t *pCvar, int *color )
++{
++	sscanf( pCvar->string, "%d %d %d %d", &color[0], &color[1], &color[2], &color[3] );
++}
++
++//
++// The codes
++//
++static const char s_szDigits[] = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
++
++static unsigned char Checksum( const unsigned char *pData, int iBytes )
++{
++	unsigned char sum = 0x5A;
++
++	for( int i = 0; i < iBytes; i++ )
++		sum = (unsigned char)( ( ( sum << 1 ) | ( sum >> 7 ) ) ^ pData[i] );
++
++	return sum;
++}
++
++static void EncodeCode( const unsigned char *pData, int iBytes, char *pszCode )
++{
++	int iDigits = ( iBytes * 8 + 4 ) / 5;
++
++	strcpy( pszCode, "XH" );
++	pszCode += 2;
++
++	for( int i = 0; i < iDigits; i++ )
++	{
++		int iValue = 0;
++
++		if( i % 5 == 0 )
++			*pszCode++ = '-';
++
++		// the bits after the end are zeros
++		for( int iBit = i * 5; iBit < i * 5 + 5; iBit++ )
++		{
++			iValue <<= 1;
++
++			if( iBit < iBytes * 8 )
++				iValue |= ( pData[iBit / 8] >> ( 7 - iBit % 8 ) ) & 1;
++		}
++
++		*pszCode++ = s_szDigits[iValue];
++	}
++
++	*pszCode = '\0';
++}
++
++// returns the number of the bytes, 0 when the text is not a code
++static int DecodeCode( const char *pszCode, unsigned char *pData, int iMaxBytes )
++{
++	unsigned int bits = 0;
++	int iBits = 0, iBytes = 0;
++
++	while( isspace( (unsigned char)*pszCode ) )
++		pszCode++;
++
++	if( toupper( (unsigned char)pszCode[0] ) == 'X' && toupper( (unsigned char)pszCode[1] ) == 'H' && pszCode[2] == '-' )
++		pszCode += 3;
++
++	for( ; *pszCode; pszCode++ )
++	{
++		char c = (char)toupper( (unsigned char)*pszCode );
++
++		if( c == '-' || isspace( (unsigned char)c ) )
++			continue;
++
++		if( c == 'O' )
++			c = '0';
++		else if( c == 'I' || c == 'L' )
++			c = '1';
++
++		const char *pDigit = strchr( s_szDigits, c );
++
++		if( !pDigit )
++			return 0;
++
++		bits = ( bits << 5 ) | (unsigned int)( pDigit - s_szDigits );
++		iBits += 5;
++
++		if( iBits >= 8 )
++		{
++			if( iBytes >= iMaxBytes )
++				return 0;
++
++			iBits -= 8;
++			pData[iBytes++] = (unsigned char)( bits >> iBits );
++		}
++	}
++
++	return iBytes;
++}
++
++static void MakeCode( char *pszCode )
++{
++	unsigned char data[CODE_BYTES];
++	int color[4] = { 0, 255, 0, 255 };
++	int pad[4] = { 0, 0, 0, -1 };
++	int iGap = Clamp( -32768, Round( xhair_gap->value * 10.0f ), 32767 );
++
++	ReadColor( xhair_color, color );
++	ReadColor( xhair_pad_color, pad );
++
++	data[0] = 2;
++	data[1] = 0;
++
++	if( xhair_enable->value )
++		data[1] |= XF_ENABLE;
++	if( xhair_dot->value )
++		data[1] |= XF_DOT;
++	if( xhair_t->value )
++		data[1] |= XF_T;
++	if( xhair_additive->value )
++		data[1] |= XF_ADDITIVE;
++	if( xhair_dynamic_move->value )
++		data[1] |= XF_DYNAMIC_MOVE;
++	if( xhair_gap_useweaponvalue->value )
++		data[1] |= XF_WEAPON_GAP;
++	if( pad[3] < 0 )
++		data[1] |= XF_PAD_SAME_ALPHA;
++
++	data[2] = (unsigned char)( ( iGap >> 8 ) & 255 );
++	data[3] = (unsigned char)( iGap & 255 );
++	data[4] = (unsigned char)Clamp( 0, Round( xhair_size->value * 10.0f ), 255 );
++	data[5] = (unsigned char)Clamp( 0, Round( xhair_thick->value * 10.0f ), 255 );
++	data[6] = (unsigned char)Clamp( 0, (int)xhair_pad->value, 255 );
++	data[7] = (unsigned char)Clamp( 0, Round( xhair_dynamic_scale->value * 100.0f ), 255 );
++
++	for( int i = 0; i < 4; i++ )
++	{
++		data[8 + i] = (unsigned char)Clamp( 0, color[i], 255 );
++		data[12 + i] = (unsigned char)Clamp( 0, pad[i], 255 );
++	}
++
++	if( pad[3] < 0 )
++		data[15] = 255;
++
++	data[CODE_BYTES - 1] = Checksum( data, CODE_BYTES - 1 );
++
++	EncodeCode( data, CODE_BYTES, pszCode );
++}
++
++static void SetFlag( const char *pszCvar, int iFlag )
++{
++	gEngfuncs.Cvar_SetValue( (char *)pszCvar, iFlag ? 1.0f : 0.0f );
++}
++
++static bool ApplyCode( const char *pszCode )
++{
++	unsigned char data[CODE_BYTES];
++	char sz[64];
++	int iBytes = DecodeCode( pszCode, data, CODE_BYTES );
++
++	if( !( iBytes == CODE_BYTES && data[0] == 2 ) && !( iBytes == CODE_BYTES_V1 && data[0] == 1 ) )
++		return false;
++
++	if( Checksum( data, iBytes - 1 ) != data[iBytes - 1] )
++		return false;
++
++	SetFlag( "xhair_enable", data[1] & XF_ENABLE );
++	SetFlag( "xhair_dot", data[1] & XF_DOT );
++	SetFlag( "xhair_t", data[1] & XF_T );
++	SetFlag( "xhair_additive", data[1] & XF_ADDITIVE );
++	SetFlag( "xhair_dynamic_move", data[1] & XF_DYNAMIC_MOVE );
++	SetFlag( "xhair_gap_useweaponvalue", data[1] & XF_WEAPON_GAP );
++
++	gEngfuncs.Cvar_SetValue( "xhair_gap", (short)( ( data[2] << 8 ) | data[3] ) / 10.0f );
++	gEngfuncs.Cvar_SetValue( "xhair_size", data[4] / 10.0f );
++	gEngfuncs.Cvar_SetValue( "xhair_thick", data[5] / 10.0f );
++	gEngfuncs.Cvar_SetValue( "xhair_pad", data[6] );
++	gEngfuncs.Cvar_SetValue( "xhair_dynamic_scale", data[7] / 100.0f );
++
++	snprintf( sz, sizeof( sz ), "%d %d %d %d", data[8], data[9], data[10], data[11] );
++	gEngfuncs.Cvar_Set( "xhair_color", sz );
++
++	if( iBytes == CODE_BYTES )
++		snprintf( sz, sizeof( sz ), "%d %d %d %d", data[12], data[13], data[14], ( data[1] & XF_PAD_SAME_ALPHA ) ? -1 : data[15] );
++	else
++		strcpy( sz, "0 0 0 -1" );
++
++	gEngfuncs.Cvar_Set( "xhair_pad_color", sz );
++
++	return true;
++}
++
++//
++// The commands
++//
++static void XHair_Code_f( void )
++{
++	char szCode[64];
++	char szCommand[96];
++
++	MakeCode( szCode );
++	gEngfuncs.Con_Printf( "%s\n", szCode );
++
++	snprintf( szCommand, sizeof( szCommand ), "clipboard_copy %s\n", szCode );
++	gEngfuncs.pfnClientCmd( szCommand );
++}
++
++static void XHair_Apply_f( void )
++{
++	// a code with spaces is a code too
++	char szCode[128] = "";
++
++	for( int i = 1; i < gEngfuncs.Cmd_Argc(); i++ )
++	{
++		strncat( szCode, gEngfuncs.Cmd_Argv( i ), sizeof( szCode ) - strlen( szCode ) - 1 );
++		strncat( szCode, " ", sizeof( szCode ) - strlen( szCode ) - 1 );
++	}
++
++	if( !szCode[0] )
++		gEngfuncs.Con_Printf( "usage: xhair_apply <code>\n" );
++	else if( !ApplyCode( szCode ) )
++		gEngfuncs.Con_Printf( "xhair_apply: this is not a crosshair code\n" );
++}
++
++// the name is a part of the name of a file: letters, digits, - and _ only
++static bool GetPresetFile( char *pszFile, int iSize )
++{
++	const char *pszName = gEngfuncs.Cmd_Argc() == 2 ? gEngfuncs.Cmd_Argv( 1 ) : "";
++	int iLength = (int)strlen( pszName );
++
++	if( iLength < 1 || iLength > 32 )
++		return false;
++
++	for( int i = 0; i < iLength; i++ )
++	{
++		if( !isalnum( (unsigned char)pszName[i] ) && pszName[i] != '-' && pszName[i] != '_' )
++			return false;
++	}
++
++	snprintf( pszFile, iSize, "xhair_%s.cfg", pszName );
++
++	return true;
++}
++
++static void XHair_Save_f( void )
++{
++	char szFile[64];
++	char szPath[256];
++	char szCode[64];
++
++	if( !GetPresetFile( szFile, sizeof( szFile ) ) )
++	{
++		gEngfuncs.Con_Printf( "usage: xhair_save <name> (letters, digits, - and _)\n" );
++		return;
++	}
++
++	MakeCode( szCode );
++	snprintf( szPath, sizeof( szPath ), "%s/%s", gEngfuncs.pfnGetGameDirectory(), szFile );
++
++	FILE *pFile = fopen( szPath, "w" );
++
++	if( !pFile )
++	{
++		gEngfuncs.Con_Printf( "xhair_save: cannot write %s\n", szPath );
++		return;
++	}
++
++	fprintf( pFile, "xhair_apply %s\n", szCode );
++	fclose( pFile );
++
++	gEngfuncs.Con_Printf( "crosshair saved in %s\n", szFile );
++}
++
++static void XHair_Load_f( void )
++{
++	char szFile[64];
++	char szCommand[96];
++
++	if( !GetPresetFile( szFile, sizeof( szFile ) ) )
++	{
++		gEngfuncs.Con_Printf( "usage: xhair_load <name>\n" );
++		return;
++	}
++
++	snprintf( szCommand, sizeof( szCommand ), "exec %s\n", szFile );
++	gEngfuncs.pfnClientCmd( szCommand );
++}
++
++void XHair_Init( void )
++{
++	xhair_enable = CVAR_CREATE( "xhair_enable", "0", FCVAR_ARCHIVE );
++	xhair_gap = CVAR_CREATE( "xhair_gap", "0", FCVAR_ARCHIVE );
++	xhair_size = CVAR_CREATE( "xhair_size", "4", FCVAR_ARCHIVE );
++	xhair_thick = CVAR_CREATE( "xhair_thick", "0", FCVAR_ARCHIVE );
++	xhair_pad = CVAR_CREATE( "xhair_pad", "0", FCVAR_ARCHIVE );
++	xhair_pad_color = CVAR_CREATE( "xhair_pad_color", "0 0 0 -1", FCVAR_ARCHIVE );
++	xhair_dot = CVAR_CREATE( "xhair_dot", "0", FCVAR_ARCHIVE );
++	xhair_t = CVAR_CREATE( "xhair_t", "0", FCVAR_ARCHIVE );
++	xhair_dynamic_scale = CVAR_CREATE( "xhair_dynamic_scale", "0", FCVAR_ARCHIVE );
++	xhair_gap_useweaponvalue = CVAR_CREATE( "xhair_gap_useweaponvalue", "0", FCVAR_ARCHIVE );
++	xhair_dynamic_move = CVAR_CREATE( "xhair_dynamic_move", "1", FCVAR_ARCHIVE );
++	xhair_color = CVAR_CREATE( "xhair_color", "0 255 0 255", FCVAR_ARCHIVE );
++	xhair_additive = CVAR_CREATE( "xhair_additive", "0", FCVAR_ARCHIVE );
++
++	gEngfuncs.pfnAddCommand( "xhair_code", XHair_Code_f );
++	gEngfuncs.pfnAddCommand( "xhair_apply", XHair_Apply_f );
++	gEngfuncs.pfnAddCommand( "xhair_save", XHair_Save_f );
++	gEngfuncs.pfnAddCommand( "xhair_load", XHair_Load_f );
++}
++
++bool XHair_Enabled( void )
++{
++	return xhair_enable && xhair_enable->value != 0.0f;
++}
++
++//
++// The drawing, in the pixels of the screen
++//
++struct xbox_t
++{
++	int x0, y0, x1, y1;
++};
++
++static void Vertex( int x, int y )
++{
++	gEngfuncs.pTriAPI->TexCoord2f( 0.5f, 0.5f );
++	gEngfuncs.pTriAPI->Vertex3f( (float)x, (float)y, 0.0f );
++}
++
++static void Box( int x0, int y0, int x1, int y1 )
++{
++	if( x1 <= x0 || y1 <= y0 )
++		return;
++
++	Vertex( x0, y0 );
++	Vertex( x1, y0 );
++	Vertex( x1, y1 );
++	Vertex( x0, y1 );
++}
++
++static void SetColor( const int *color )
++{
++	float fl[4];
++
++	for( int i = 0; i < 4; i++ )
++		fl[i] = Clamp( 0, color[i], 255 ) / 255.0f;
++
++	gEngfuncs.pTriAPI->Color4f( fl[0], fl[1], fl[2], fl[3] );
++}
++
++void XHair_Draw( float flStill, float flMove )
++{
++	if( !HudWhiteTexture() )
++		return;
++
++	// the gap goes to its new value in about a tenth of a second
++	static float flShownMove = 0.0f;
++	float flStep = (float)gHUD.m_flTimeDelta * 10.0f;
++
++	if( !xhair_dynamic_move->value )
++		flMove = 0.0f;
++
++	flShownMove += ( flMove * xhair_dynamic_scale->value - flShownMove ) * ( flStep < 1.0f ? flStep : 1.0f );
++
++	const float flUnit = ScreenHeight * HudStyle_Scale() / 480.0f;
++	const float flGap = ( xhair_gap_useweaponvalue->value ? flStill : 4.0f ) + flShownMove + xhair_gap->value;
++	const int iGap = Round( flGap * flUnit );
++	const int iSize = Round( xhair_size->value * flUnit );
++	const int iPad = Clamp( 0, (int)xhair_pad->value, 16 );
++	int iThick = Round( xhair_thick->value * flUnit );
++
++	if( iThick < 1 )
++		iThick = 1;
++
++	// the line of the middle
++	const int x0 = (int)( ScreenWidth * HudStyle_Scale() * 0.5f ) - iThick / 2;
++	const int y0 = (int)( ScreenHeight * HudStyle_Scale() * 0.5f ) - iThick / 2;
++	const int x1 = x0 + iThick;
++	const int y1 = y0 + iThick;
++
++	const xbox_t dot = { x0, y0, x1, y1 };
++	const xbox_t top = { x0, y0 - iGap - iSize, x1, y0 - iGap };
++	const xbox_t bottom = { x0, y1 + iGap, x1, y1 + iGap + iSize };
++	const xbox_t left = { x0 - iGap - iSize, y0, x0 - iGap, y1 };
++	const xbox_t right = { x1 + iGap, y0, x1 + iGap + iSize, y1 };
++
++	xbox_t boxes[5];
++	int iBoxes = 0;
++
++	if( xhair_dot->value )
++		boxes[iBoxes++] = dot;
++
++	if( iSize > 0 )
++	{
++		if( !xhair_t->value )
++			boxes[iBoxes++] = top;
++
++		boxes[iBoxes++] = bottom;
++		boxes[iBoxes++] = left;
++		boxes[iBoxes++] = right;
++	}
++
++	int color[4] = { 0, 255, 0, 255 };
++	int pad[4] = { 0, 0, 0, -1 };
++
++	ReadColor( xhair_color, color );
++	ReadColor( xhair_pad_color, pad );
++
++	if( pad[3] < 0 )
++		pad[3] = color[3];
++
++	gEngfuncs.pTriAPI->CullFace( TRI_NONE );
++
++	if( iPad > 0 )
++	{
++		gEngfuncs.pTriAPI->RenderMode( kRenderTransAlpha );
++		SetColor( pad );
++		gEngfuncs.pTriAPI->Begin( TRI_QUADS );
++
++		// only around the line: the line may be transparent
++		for( int i = 0; i < iBoxes; i++ )
++		{
++			const xbox_t &b = boxes[i];
++
++			Box( b.x0 - iPad, b.y0 - iPad, b.x1 + iPad, b.y0 );
++			Box( b.x0 - iPad, b.y1, b.x1 + iPad, b.y1 + iPad );
++			Box( b.x0 - iPad, b.y0, b.x0, b.y1 );
++			Box( b.x1, b.y0, b.x1 + iPad, b.y1 );
++		}
++
++		gEngfuncs.pTriAPI->End();
++	}
++
++	gEngfuncs.pTriAPI->RenderMode( xhair_additive->value ? kRenderTransAdd : kRenderTransAlpha );
++	SetColor( color );
++	gEngfuncs.pTriAPI->Begin( TRI_QUADS );
++
++	for( int i = 0; i < iBoxes; i++ )
++		Box( boxes[i].x0, boxes[i].y0, boxes[i].x1, boxes[i].y1 );
++
++	gEngfuncs.pTriAPI->End();
++	gEngfuncs.pTriAPI->CullFace( TRI_FRONT );
++}

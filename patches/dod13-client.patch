@@ -917,7 +917,7 @@ index 62b1e55..aca80da 100644
  		return (int)_cl_minimap->value;
  
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 86ae004..c3a3d83 100644
+index 86ae004..fcd73b1 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -136,6 +136,7 @@ public:
@@ -938,8 +938,16 @@ index 86ae004..c3a3d83 100644
  
  	wrect_t m_iconarea;
  	HSPRITE TimerHUD;
+@@ -585,6 +589,7 @@ public:
+ 	void MessageAdd( const char *pName, float time, int hintMessage, unsigned int font );
+ 	void MessageAdd(client_textmessage_t * newMessage );
+ 	void MessageDrawScan( client_textmessage_t *pMessage, float time, unsigned int font );
++	void DrawScanCustom( const char *pText );
+ 	void MessageScanStart( void );
+ 	void MessageScanNextChar( unsigned int font );
+ 	void Reset( void );
 diff --git a/cl_dll/hud_redraw.cpp b/cl_dll/hud_redraw.cpp
-index d85d684..c6c48a2 100644
+index d85d684..f17087d 100644
 --- a/cl_dll/hud_redraw.cpp
 +++ b/cl_dll/hud_redraw.cpp
 @@ -19,6 +19,7 @@
@@ -1030,7 +1038,7 @@ index d85d684..c6c48a2 100644
  	{
  		HUDLIST *pList = m_pHudList;
  
-@@ -217,6 +275,16 @@ int CHud::Redraw( float flTime, int intermission )
+@@ -217,6 +275,19 @@ int CHud::Redraw( float flTime, int intermission )
  		}
  	}
  
@@ -1042,16 +1050,78 @@ index d85d684..c6c48a2 100644
 +			PerfPanel_Draw();
 +	}
 +
++	// also without the HUD: the engine does not draw the line any more
++	HudStyle_DrawChatInput();
++
 +	HudStyle_SendParts();
 +
  	if( cl_lw && cl_lw->value != 1.0f )
  	{
  		char things[18];
+@@ -271,6 +342,19 @@ const unsigned char g_ColorCodes[8][3] =
+ {240, 180,  24}
+ };
+ 
++static void FirstLine( const char *pszText, char *pszDest, int iDestSize )
++{
++	int iLength = 0;
++
++	while( pszText[iLength] && pszText[iLength] != '\n' && iLength < iDestSize - 1 )
++	{
++		pszDest[iLength] = pszText[iLength];
++		iLength++;
++	}
++
++	pszDest[iLength] = '\0';
++}
++
+ // The color codes are removed, the text is the rest of the string
+ void HUD_StripColorCodes( const char *pszText, char *pszDest, int iDestSize )
+ {
+@@ -292,6 +376,15 @@ void HUD_StripColorCodes( const char *pszText, char *pszDest, int iDestSize )
+ 
+ int CHud::DrawHudString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g, int b )
+ {
++	if( HudStyle_DrawsText() )
++	{
++		char szLine[512];
++		const float flColor[3] = { r / 255.0f, g / 255.0f, b / 255.0f };
++
++		FirstLine( szIt, szLine, sizeof( szLine ) );
++		return xpos + HudTextLine( xpos, ypos, szLine, flColor );
++	}
++
+ 	if( hud_textmode->value == 2 )
+ 	{
+ 		// the hook of pfnDrawConsoleString removes the color codes with hud_colored 0
+@@ -370,6 +463,14 @@ int DrawUtfString( int xpos, int ypos, int iMaxX, const char *szIt, int r, int g
+ 
+ int CHud::DrawHudStringLen( const char *szIt )
+ {
++	if( HudStyle_DrawsText() )
++	{
++		char szLine[512];
++
++		FirstLine( szIt, szLine, sizeof( szLine ) );
++		return HudTextWidth( szLine, HUDTEXT_SIZE );
++	}
++
+ 	int l = 0;
+ 	for( ; *szIt != 0 && *szIt != '\n'; szIt++ )
+ 	{
 diff --git a/cl_dll/hud_safearea.cpp b/cl_dll/hud_safearea.cpp
-index b2123e5..e13b639 100644
+index b2123e5..91e7234 100644
 --- a/cl_dll/hud_safearea.cpp
 +++ b/cl_dll/hud_safearea.cpp
-@@ -18,6 +18,7 @@
+@@ -9,6 +9,7 @@
+ #include "cl_util.h"
+ #include "cl_dll.h"
+ #include "hud_safearea.h"
++#include "hud_style.h"
+ 
+ // the margin that the corners of a touch screen get with hud_safearea -1, as a part of the height of the screen: the radius of the
+ // corners of a phone is about 4% of its short side
+@@ -18,6 +19,7 @@
  #define SAFE_MAX_PART		0.25f
  
  static cvar_t *hud_safearea = NULL;
@@ -1059,7 +1129,19 @@ index b2123e5..e13b639 100644
  static cvar_t *touch_enable = NULL;
  
  // left, top, right, bottom of the window as the parts of its size, the engine updates them every frame
-@@ -69,6 +70,11 @@ void HUD_SafeAreaInsets( int &left, int &top, int &right, int &bottom )
+@@ -44,6 +46,11 @@ static SprDrawGenericFn_t s_pfnSPR_DrawGeneric = NULL;
+ static ScissorFn_t s_pfnSPR_EnableScissor = NULL;
+ static DrawCharFn_t s_pfnDrawCharacter = NULL;
+ static DrawStringFn_t s_pfnDrawConsoleString = NULL;
++static void ( *s_pfnDrawSetTextColor )( float r, float g, float b ) = NULL;
++static void ( *s_pfnDrawConsoleStringLen )( const char *string, int *length, int *height ) = NULL;
++
++// the engine forgets the color after a string
++static float s_flTextColor[3] = { 1.0f, 1.0f, 1.0f };
+ 
+ void HUD_SafeAreaOffset( int anchor, int &dx, int &dy )
+ {
+@@ -69,6 +76,11 @@ void HUD_SafeAreaInsets( int &left, int &top, int &right, int &bottom )
  	bottom = s_iInset[3];
  }
  
@@ -1071,7 +1153,57 @@ index b2123e5..e13b639 100644
  static void CurrentOffset( int &dx, int &dy )
  {
  	HUD_SafeAreaOffset( s_iAnchor, dx, dy );
-@@ -165,6 +171,9 @@ void HUD_SafeAreaInit( void )
+@@ -147,6 +159,18 @@ static int Hook_DrawConsoleString( int x, int y, const char *string )
+ 	char szText[1024];
+ 	int dx, dy;
+ 
++	if( string && HudStyle_DrawsText() )
++	{
++		int iWide = HudTextLine( x, y, string, s_flTextColor );
++
++		s_pfnDrawSetTextColor( 1.0f, 1.0f, 1.0f );
++		s_flTextColor[0] = s_flTextColor[1] = s_flTextColor[2] = 1.0f;
++
++		return x + iWide;
++	}
++
++	s_flTextColor[0] = s_flTextColor[1] = s_flTextColor[2] = 1.0f;
++
+ 	if( !HUD_ShowColorCodes() && string )
+ 	{
+ 		HUD_StripColorCodes( string, szText, sizeof( szText ) );
+@@ -157,6 +181,30 @@ static int Hook_DrawConsoleString( int x, int y, const char *string )
+ 	return s_pfnDrawConsoleString( x + dx, y + dy, string ) - dx;
+ }
+ 
++static void Hook_DrawSetTextColor( float r, float g, float b )
++{
++	s_flTextColor[0] = r;
++	s_flTextColor[1] = g;
++	s_flTextColor[2] = b;
++	s_pfnDrawSetTextColor( r, g, b );
++}
++
++static void Hook_DrawConsoleStringLen( const char *string, int *length, int *height )
++{
++	if( string && HudStyle_DrawsText() )
++	{
++		if( length )
++			*length = HudTextWidth( string, HUDTEXT_SIZE );
++
++		if( height )
++			*height = HUDTEXT_LINE;
++
++		return;
++	}
++
++	s_pfnDrawConsoleStringLen( string, length, height );
++}
++
+ void HUD_SafeAreaInit( void )
+ {
+ 	// once: the table of the engine is copied to the client at the start of the client
+@@ -165,6 +213,9 @@ void HUD_SafeAreaInit( void )
  
  	hud_safearea = gEngfuncs.pfnRegisterVariable( "hud_safearea", "-1", FCVAR_ARCHIVE );
  
@@ -1081,7 +1213,25 @@ index b2123e5..e13b639 100644
  	s_pfnFillRGBA = gEngfuncs.pfnFillRGBA;
  	s_pfnFillRGBABlend = gEngfuncs.pfnFillRGBABlend;
  	s_pfnSPR_Draw = gEngfuncs.pfnSPR_Draw;
-@@ -231,6 +240,11 @@ void HUD_SafeAreaThink( void )
+@@ -174,6 +225,8 @@ void HUD_SafeAreaInit( void )
+ 	s_pfnSPR_EnableScissor = gEngfuncs.pfnSPR_EnableScissor;
+ 	s_pfnDrawCharacter = gEngfuncs.pfnDrawCharacter;
+ 	s_pfnDrawConsoleString = gEngfuncs.pfnDrawConsoleString;
++	s_pfnDrawSetTextColor = gEngfuncs.pfnDrawSetTextColor;
++	s_pfnDrawConsoleStringLen = gEngfuncs.pfnDrawConsoleStringLen;
+ 
+ 	gEngfuncs.pfnFillRGBA = Hook_FillRGBA;
+ 	gEngfuncs.pfnFillRGBABlend = Hook_FillRGBABlend;
+@@ -184,6 +237,8 @@ void HUD_SafeAreaInit( void )
+ 	gEngfuncs.pfnSPR_EnableScissor = Hook_SPR_EnableScissor;
+ 	gEngfuncs.pfnDrawCharacter = Hook_DrawCharacter;
+ 	gEngfuncs.pfnDrawConsoleString = Hook_DrawConsoleString;
++	gEngfuncs.pfnDrawSetTextColor = Hook_DrawSetTextColor;
++	gEngfuncs.pfnDrawConsoleStringLen = Hook_DrawConsoleStringLen;
+ }
+ 
+ int HUD_SafeAnchor( int anchor )
+@@ -231,6 +286,11 @@ void HUD_SafeAreaThink( void )
  		if( iInset < iMargin )
  			iInset = iMargin;
  
@@ -1109,10 +1259,10 @@ index dd7d17a..27f50f3 100644
  
 diff --git a/cl_dll/hud_style.cpp b/cl_dll/hud_style.cpp
 new file mode 100644
-index 0000000..32b2a98
+index 0000000..2299337
 --- /dev/null
 +++ b/cl_dll/hud_style.cpp
-@@ -0,0 +1,768 @@
+@@ -0,0 +1,883 @@
 +//
 +// hud_style.cpp
 +//
@@ -1120,6 +1270,7 @@ index 0000000..32b2a98
 +//
 +
 +#include <stdio.h>
++#include <stdlib.h>
 +#include <string.h>
 +#include <math.h>
 +
@@ -1324,10 +1475,138 @@ index 0000000..32b2a98
 +	return w;
 +}
 +
++bool HudStyle_DrawsText( void )
++{
++	return HudStyle_IsCustom() && s_pMenuText;
++}
++
++// the codes change the color of the text, or are only taken out
++static void DrawRun( int iHandle, int iX, int iY, const char *pszText, const hudcolor_t &color, bool bCodes )
++{
++	int iAlpha = (int)( color.a * s_flAlpha );
++	unsigned int iBase = ( (unsigned int)iAlpha << 24 ) | ( color.r << 16 ) | ( color.g << 8 ) | color.b;
++	unsigned int iShadow = (unsigned int)( iAlpha * 3 / 4 ) << 24;
++	unsigned int iColor = iBase;
++
++	while( true )
++	{
++		while( bCodes && IsColorString( pszText ) )
++		{
++			int iIndex = ColorIndex( pszText[1] );
++
++			// 7 is the color of the text itself
++			if( iIndex == 7 )
++				iColor = iBase;
++			else
++				iColor = ( (unsigned int)iAlpha << 24 ) | ( (int)g_ColorCodes[iIndex][0] << 16 ) | ( (int)g_ColorCodes[iIndex][1] << 8 ) | (int)g_ColorCodes[iIndex][2];
++
++			pszText += 2;
++		}
++
++		int ch = NextChar( pszText );
++
++		if( !ch )
++			break;
++
++		int iWide = s_pMenuText->GetCharacterWidth( iHandle, ch, 0 );
++
++		if( ch > ' ' )
++		{
++			s_pMenuText->DrawCharacter( iHandle, ch, iX + 1, iY + 1, 0, iShadow, false );
++			s_pMenuText->DrawCharacter( iHandle, ch, iX, iY, 0, iColor, false );
++		}
++
++		iX += iWide;
++	}
++}
++
++int HudTextLine( int x, int y, const char *pszText, const float *pColor )
++{
++	int iFont = FindFont( ToScreen( HUDTEXT_SIZE ) );
++
++	if( iFont < 0 )
++		return 0;
++
++	int dx, dy;
++
++	HUD_SafeAreaCurrent( dx, dy );
++
++	hudcolor_t color = HudColor( (int)( pColor[0] * 255.0f ), (int)( pColor[1] * 255.0f ), (int)( pColor[2] * 255.0f ) );
++
++	DrawRun( s_Fonts[iFont].iHandle, ToScreen( x + dx ), ToScreen( y + dy ) + ( ToScreen( HUDTEXT_LINE ) - s_Fonts[iFont].iRealTall ) / 2,
++		pszText, color, HUD_ShowColorCodes() );
++
++	return HudTextWidth( pszText, HUDTEXT_SIZE );
++}
++
++extern "C" void HUD_ChatInputPosition( int *x, int *y );
++
++void HudStyle_DrawChatInput( void )
++{
++	static cvar_t *hud_chatinput = CVAR_CREATE( "hud_chatinput", "0", 0 );
++	float flWanted = HudStyle_DrawsText() ? 1.0f : 0.0f;
++
++	// the engine leaves the line to the client while this is set
++	if( hud_chatinput && hud_chatinput->value != flWanted )
++		gEngfuncs.Cvar_SetValue( "hud_chatinput", flWanted );
++
++	if( !flWanted )
++		return;
++
++	// the command, the position of the cursor and the text
++	const char *pszLine = CVAR_GET_STRING( "con_chatline" );
++
++	if( !pszLine || !pszLine[0] )
++		return;
++
++	char szCommand[64];
++	const char *pszCursor = strchr( pszLine, '\x1f' );
++	const char *pszText = pszCursor ? strchr( pszCursor + 1, '\x1f' ) : NULL;
++
++	if( !pszText )
++		return;
++
++	snprintf( szCommand, sizeof( szCommand ), "%.*s: ", (int)( pszCursor - pszLine ), pszLine );
++	pszText++;
++
++	int iCursor = atoi( pszCursor + 1 );
++	int iLength = strlen( pszText );
++
++	if( iCursor > iLength )
++		iCursor = iLength;
++
++	int x = 10, y = ScreenHeight / 2;
++
++	HUD_ChatInputPosition( &x, &y );
++	HudText( x, y, 0, HUDTEXT_LINE, szCommand, HUDTEXT_SIZE, s_Theme.muted );
++	x += HudTextWidth( szCommand, HUDTEXT_SIZE );
++
++	char szBefore[512];
++	int iSkip = 0;
++
++	// a long text goes to the left, the cursor stays on the screen
++	while( true )
++	{
++		snprintf( szBefore, sizeof( szBefore ), "%.*s", iCursor - iSkip, pszText + iSkip );
++
++		if( iSkip >= iCursor || HudTextWidth( szBefore, HUDTEXT_SIZE ) < ScreenWidth - x - 60 )
++			break;
++
++		iSkip++;
++
++		while( iSkip < iCursor && ( pszText[iSkip] & 0xC0 ) == 0x80 )
++			iSkip++;
++	}
++
++	HudText( x, y, 0, HUDTEXT_LINE, pszText + iSkip, HUDTEXT_SIZE, s_Theme.text );
++
++	if( (int)( PerfPanel_Time() * 3.0 ) & 1 )
++		HudFill( x + HudTextWidth( szBefore, HUDTEXT_SIZE ), y + 2, 1, HUDTEXT_LINE - 4, s_Theme.accent );
++}
++
 +void HudText( int x, int y, int w, int h, const char *pszText, int size, const hudcolor_t &color, int align )
 +{
 +	int iFont = FindFont( ToScreen( size ) );
-+	int iAlpha = (int)( color.a * s_flAlpha );
 +
 +	if( iFont < 0 )
 +	{
@@ -1360,21 +1639,7 @@ index 0000000..32b2a98
 +		iX += ( align == HUDTEXT_RIGHT ) ? iFree : iFree / 2;
 +	}
 +
-+	unsigned int iColor = ( (unsigned int)iAlpha << 24 ) | ( color.r << 16 ) | ( color.g << 8 ) | color.b;
-+	unsigned int iShadow = (unsigned int)( iAlpha * 3 / 4 ) << 24;
-+
-+	while( int ch = NextChar( pszText ) )
-+	{
-+		int iWide = s_pMenuText->GetCharacterWidth( iHandle, ch, 0 );
-+
-+		if( ch > ' ' )
-+		{
-+			s_pMenuText->DrawCharacter( iHandle, ch, iX + 1, iY + 1, 0, iShadow, false );
-+			s_pMenuText->DrawCharacter( iHandle, ch, iX, iY, 0, iColor, false );
-+		}
-+
-+		iX += iWide;
-+	}
++	DrawRun( iHandle, iX, iY, pszText, color, false );
 +}
 +
 +//
@@ -1883,10 +2148,10 @@ index 0000000..32b2a98
 +}
 diff --git a/cl_dll/hud_style.h b/cl_dll/hud_style.h
 new file mode 100644
-index 0000000..af81999
+index 0000000..2041ea4
 --- /dev/null
 +++ b/cl_dll/hud_style.h
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,182 @@
 +//
 +// hud_style.h
 +//
@@ -2010,6 +2275,17 @@ index 0000000..af81999
 +void HudText( int x, int y, int w, int h, const char *pszText, int size, const hudcolor_t &color, int align = HUDTEXT_LEFT );
 +int HudTextWidth( const char *pszText, int size );
 +
++// The rest of the text of the custom style (chat, messages, names) has the same font: the functions of the engine for the text are
++// replaced (hud_safearea.cpp) while this is true
++#define HUDTEXT_LINE	16	// the height of a line of the chat
++#define HUDTEXT_SIZE	14
++bool HudStyle_DrawsText( void );
++// a line with its color codes, returns its width; pColor: red, green and blue from 0 to 1
++int HudTextLine( int x, int y, const char *pszText, const float *pColor );
++
++// what the player types in the chat
++void HudStyle_DrawChatInput( void );
++
 +// a sprite of the HUD at another size, the part of its width from flFrom to flTo
 +void HudIcon( int hSprite, const wrect_t &area, int x, int y, int w, int h, float flFrom = 0.0f, float flTo = 1.0f, int r = 255, int g = 255, int b = 255 );
 +
@@ -2058,6 +2334,150 @@ index 0000000..af81999
 +void ViewModel_Preview( struct cl_entity_s *pView );
 +
 +#endif // HUD_STYLE_H
+diff --git a/cl_dll/hud_vgui2print.cpp b/cl_dll/hud_vgui2print.cpp
+index 0e66acb..2e481bf 100644
+--- a/cl_dll/hud_vgui2print.cpp
++++ b/cl_dll/hud_vgui2print.cpp
+@@ -25,6 +25,7 @@
+ 
+ #include "hud.h"
+ #include "cl_util.h"
++#include "hud_style.h"
+ #include "vgui/dod_localize.h"
+ 
+ int CHudVGUI2Print::Init( void )
+@@ -69,9 +70,12 @@ int CHudVGUI2Print::DrawLocalizedString( const char *msg, int x, int y, float r,
+ 	if( y == -1 )
+ 		y = ( ScreenHeight - h ) / 2;
+ 
+-	// shadow
+-	gEngfuncs.pfnDrawSetTextColor( 0, 0, 0 );
+-	gEngfuncs.pfnDrawConsoleString( x + 1, y + 1, msg );
++	// shadow, the text of the custom style has its own
++	if( !HudStyle_DrawsText() )
++	{
++		gEngfuncs.pfnDrawSetTextColor( 0, 0, 0 );
++		gEngfuncs.pfnDrawConsoleString( x + 1, y + 1, msg );
++	}
+ 
+ 	gEngfuncs.pfnDrawSetTextColor( r, g, b );
+ 	gEngfuncs.pfnDrawConsoleString( x, y, msg );
+diff --git a/cl_dll/message.cpp b/cl_dll/message.cpp
+index 62d8177..2407aa1 100644
+--- a/cl_dll/message.cpp
++++ b/cl_dll/message.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "hud.h"
+ #include "cl_util.h"
++#include "hud_style.h"
+ #include <string.h>
+ #include <stdio.h>
+ #include "parsemsg.h"
+@@ -252,6 +253,90 @@ void CHudMessage::MessageScanStart( void )
+ }
+ 
+ 
++// The message in the font of the custom style. The original adds its color to the picture and fades it to black, here the text is
++// opaque and the fade is its transparency
++void CHudMessage::DrawScanCustom( const char *pText )
++{
++	client_textmessage_t *pMessage = m_parms.pMessage;
++	char szLine[512];
++	int iSize = 18;
++	int iWidest = 0;
++	const char *psz = pText;
++
++	m_parms.lines = 0;
++	m_parms.length = strlen( pText );
++	m_parms.charTime = 0;
++
++	MessageScanStart();
++
++	for( int iPass = 0; iPass < 2; iPass++ )
++	{
++		iWidest = 0;
++		m_parms.lines = 0;
++
++		for( psz = pText; psz; m_parms.lines++ )
++		{
++			const char *pszEnd = strchr( psz, '\n' );
++
++			snprintf( szLine, sizeof( szLine ), "%.*s", pszEnd ? (int)( pszEnd - psz ) : (int)strlen( psz ), psz );
++			iWidest = Q_max( iWidest, HudTextWidth( szLine, iSize ) );
++			psz = pszEnd ? pszEnd + 1 : NULL;
++		}
++
++		if( iWidest <= ScreenWidth - 16 )
++			break;
++
++		iSize = Q_max( 10, iSize * ( ScreenWidth - 16 ) / iWidest );
++	}
++
++	const int iTall = iSize + 2;
++	int iAlpha = 255 - Q_max( 0, Q_min( 255, m_parms.fadeBlend ) );
++	int iVisible = m_parms.length;
++
++	// written character by character
++	if( pMessage->effect == 2 && pMessage->fadein > 0.0f )
++		iVisible = Q_min( iVisible, (int)( m_parms.time / pMessage->fadein ) );
++
++	// a dark color is meant to be added to the picture
++	int r = pMessage->r1, g = pMessage->g1, b = pMessage->b1;
++	int iBright = Q_max( r, Q_max( g, b ) );
++
++	if( iBright > 0 && iBright < 230 )
++	{
++		r = r * 230 / iBright;
++		g = g * 230 / iBright;
++		b = b * 230 / iBright;
++	}
++
++	int y = YPosition( pMessage->y, m_parms.lines * iTall );
++
++	for( psz = pText; psz && iAlpha > 0; y += iTall )
++	{
++		const char *pszEnd = strchr( psz, '\n' );
++		int iStart = psz - pText;
++
++		snprintf( szLine, sizeof( szLine ), "%.*s", pszEnd ? (int)( pszEnd - psz ) : (int)strlen( psz ), psz );
++
++		int x = XPosition( pMessage->x, HudTextWidth( szLine, iSize ), iWidest );
++		int iShown = iVisible - iStart;
++
++		if( iShown <= 0 )
++			break;
++
++		if( iShown < (int)strlen( szLine ) )
++		{
++			// not in the middle of a character of UTF-8
++			while( iShown > 0 && ( szLine[iShown] & 0xC0 ) == 0x80 )
++				iShown--;
++
++			szLine[iShown] = '\0';
++		}
++
++		HudText( x, y, 0, iTall, szLine, iSize, HudColor( r, g, b, iAlpha ) );
++		psz = pszEnd ? pszEnd + 1 : NULL;
++	}
++}
++
+ void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time, unsigned int font )
+ {
+ 	int i, j, length, width;
+@@ -287,6 +372,12 @@ void CHudMessage::MessageDrawScan( client_textmessage_t *pMessage, float time, u
+ 		pText = pMessage->pMessage;
+ 	}
+ 
++	if( HudStyle_DrawsText() )
++	{
++		DrawScanCustom( pText );
++		return;
++	}
++
+ 	// Count lines
+ 	const char *pCount = pText;
+ 
 diff --git a/cl_dll/perf_panel.cpp b/cl_dll/perf_panel.cpp
 new file mode 100644
 index 0000000..793525b
@@ -2516,8 +2936,32 @@ index 15ca2cb..d6f04ca 100644
  	void SortPlayers( int *piPlayers, int iCount );
  	void Layout( void );
  
+diff --git a/cl_dll/vgui/dodhtml.cpp b/cl_dll/vgui/dodhtml.cpp
+index 764afa1..145b748 100644
+--- a/cl_dll/vgui/dodhtml.cpp
++++ b/cl_dll/vgui/dodhtml.cpp
+@@ -14,6 +14,7 @@
+ 
+ #include "hud.h"
+ #include "cl_util.h"
++#include "hud_style.h"
+ 
+ #include "utlvector.h"
+ 
+@@ -720,8 +721,10 @@ struct CachedFont
+ };
+ 
+ // The fonts of the page: one for a family, a size, a weight and the italic
+-vgui::Font *GetFont( const CUtlString &family, int iTall, int iWeight, bool bItalic )
++vgui::Font *GetFont( const CUtlString &pageFamily, int iTall, int iWeight, bool bItalic )
+ {
++	// the custom style has one face for everything
++	const CUtlString family( HudStyle_IsCustom() ? "Trebuchet MS" : pageFamily.Get() );
+ 	static CUtlVector<CachedFont> s_Fonts;
+ 
+ 	for( int i = 0; i < s_Fonts.Count(); i++ )
 diff --git a/cl_dll/vgui/dodmenu.cpp b/cl_dll/vgui/dodmenu.cpp
-index 81b2be3..76ef89a 100644
+index 81b2be3..232ef26 100644
 --- a/cl_dll/vgui/dodmenu.cpp
 +++ b/cl_dll/vgui/dodmenu.cpp
 @@ -11,6 +11,7 @@
@@ -2537,11 +2981,11 @@ index 81b2be3..76ef89a 100644
 +// The same fonts of the custom style, one face without serifs: it is wider than Times New Roman
 +const FontInfo_t s_CustomFontInfo[NUM_DODFONTS] =
 +{
-+	{ "ClassMenuDefault", "Trebuchet MS", 15, 400, 0.78f },
++	{ "ClassMenuDefault", "Trebuchet MS", 15, 700, 0.78f },
 +	{ "ClassMenuTitleFont", "Trebuchet MS", 20, 700, 0.78f },
 +	{ "ClassMenuBoldFont", "Trebuchet MS", 11, 700, 0.84f },
 +	{ "ClassMenuBodyFont", "Trebuchet MS", 13, 400, 0.78f },
-+	{ "Default", "Trebuchet MS", 13, 400, 0.88f },
++	{ "Default", "Trebuchet MS", 13, 700, 0.88f },
 +	{ "DefaultVerySmall", "Trebuchet MS", 11, 700, 1.0f }
 +};
 +
@@ -2839,6 +3283,44 @@ index 15cab3f..d16af9a 100644
  
  		if( m_iActiveTeam == 3 )
  		{
+diff --git a/cl_dll/vgui/vgui_SchemeManager.cpp b/cl_dll/vgui/vgui_SchemeManager.cpp
+index d4e4383..7be8dcb 100644
+--- a/cl_dll/vgui/vgui_SchemeManager.cpp
++++ b/cl_dll/vgui/vgui_SchemeManager.cpp
+@@ -21,6 +21,7 @@
+ #include "cvardef.h"
+ 
+ #include <string.h>
++#include "hud_style.h"
+ 
+ 
+ cvar_t *g_CV_BitmapFonts;
+@@ -365,10 +366,16 @@ buildDefaultFont:
+ 	memcpy( m_pSchemeList, tmpSchemes, sizeof(CScheme) * m_iNumSchemes );
+ 
+ 	// create the fonts
++	const bool bCustom = HudStyle_IsCustom();
++
+ 	for ( int i = 0; i < m_iNumSchemes; i++ )
+ 	{
+ 		m_pSchemeList[i].font = NULL;
+ 
++		// one face in the custom style
++		if( bCustom )
++			strcpy( m_pSchemeList[i].fontName, "Trebuchet MS" );
++
+ 		// see if the current font values exist in a previously loaded font
+ 		for ( int j = 0; j < i; j++ )
+ 		{
+@@ -389,7 +396,7 @@ buildDefaultFont:
+ 			fontFileLength = -1;
+ 			pFontData = NULL;
+ 
+-			if(g_CV_BitmapFonts && g_CV_BitmapFonts->value)
++			if(!bCustom && g_CV_BitmapFonts && g_CV_BitmapFonts->value)
+ 			{
+ 				int fontRes = 640;
+ 				if ( m_xRes >= 1600 )
 diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
 index 75bb8d1..3c3e9ab 100644
 --- a/cl_dll/view.cpp

@@ -1,0 +1,480 @@
+diff --git a/font.cpp b/font.cpp
+index 02974c1..badedba 100644
+--- a/font.cpp
++++ b/font.cpp
+@@ -7,6 +7,9 @@
+ 
+ using namespace vgui;
+ 
++float vgui::g_textScale = 1.0f;
++char vgui::g_textScaleFace[64];
++
+ static int staticFontId = 100;
+ static Dar<vgui::BaseFontPlat*> staticFontPlatDar;
+ 
+@@ -216,6 +219,23 @@ void Font::getCharRGBA( int ch, int rgbaX, int rgbaY, int rgbaWide, int rgbaTall
+ 
+ void Font::getCharABCwide( int ch, int &a, int &b, int &c )
+ {
++	BaseFontPlat *big = impl->getScaled( g_textScale );
++
++	if( big )
++	{
++		// the small font is hinted to other proportions, the text is drawn with the glyphs of the big one
++		int bigA, bigB, bigC;
++
++		big->getCharABCwide( ch, bigA, bigB, bigC );
++
++		const int advance = (int)(( bigA + bigB + bigC ) / g_textScale + 0.5f );
++
++		a = (int)( bigA / g_textScale );
++		b = (int)( bigB / g_textScale + 0.5f );
++		c = advance - a - b;
++		return;
++	}
++
+ 	impl->getCharABCwide( ch, a, b, c );
+ }
+ 
+diff --git a/image.cpp b/image.cpp
+index 0f784d8..20733a3 100644
+--- a/image.cpp
++++ b/image.cpp
+@@ -562,12 +562,21 @@ void TextImage::paint( Panel *p )
+ 			y += tall;
+ 		}
+ 
++		bool codes = false; // the surface takes the color codes out of single characters only
++
++		for( int j = 0; j < word; j++ )
++			codes |= text[i + j] == '^';
++
++		if( !codes )
++			drawPrintText( x, y, &text[i], word );
++
+ 		for( int j = 0; j < word; j++ )
+ 		{
+ 			ch = text[i + j];
+ 
+ 			f->getCharABCwide( ch, a, b, c );
+-			drawPrintChar( x, y, ch );
++			if( codes )
++				drawPrintChar( x, y, ch );
+ 
+ 			x += a + b + c;
+ 		}
+diff --git a/platform/common/font.h b/platform/common/font.h
+index a7f9b30..82f265e 100644
+--- a/platform/common/font.h
++++ b/platform/common/font.h
+@@ -9,6 +9,11 @@ namespace vgui
+ {
+ class SurfacePlat;
+ 
++// the pixels of the window in a pixel of the surface (hud_scale), the glyphs are made at that size
++extern float g_textScale;
++// only the fonts of this face, the others are drawn as before
++extern char g_textScaleFace[64];
++
+ class BaseFontPlat
+ {
+ public:
+@@ -19,6 +24,10 @@ public:
+ 	virtual int getTall() = 0;
+ 	virtual int getWide() = 0;
+ 	virtual void drawSetTextFont( SurfacePlat* ) = 0;
++
++	// the same font at another size, for a surface that is drawn bigger than its own pixels; null when there is none
++	// it belongs to this one
++	virtual BaseFontPlat *getScaled( float ) { return nullptr; }
+ };
+ 
+ // platform-specific font implementation
+diff --git a/platform/win32/font.cpp b/platform/win32/font.cpp
+index 44854ce..61963e0 100644
+--- a/platform/win32/font.cpp
++++ b/platform/win32/font.cpp
+@@ -14,6 +14,9 @@ FontPlat_Win32::FontPlat_Win32() : name( nullptr ), tall( 0 ), wide( 0 ), weight
+ 	height( 0 ), maxCharWidth( 0 )
+ {
+ 	dibSize[0] = dibSize[1] = 0;
++	scaled = nullptr;
++	scaledBy = 0.0f;
++	memset( abcKnown, 0, sizeof( abcKnown ));
+ }
+ 
+ FontPlat_Win32::~FontPlat_Win32()
+@@ -197,6 +200,27 @@ void FontPlat_Win32::getCharABCwide( int ch, int &a, int &b, int &c )
+ 	if( !dc )
+ 		return;
+ 
++	if( ch >= 0 && ch < 256 )
++	{
++		if( !abcKnown[ch] )
++		{
++			abcKnown[ch] = true;
++			readCharABCwide( ch, abcCache[ch][0], abcCache[ch][1], abcCache[ch][2] );
++		}
++
++		a = abcCache[ch][0];
++		b = abcCache[ch][1];
++		c = abcCache[ch][2];
++		return;
++	}
++
++	readCharABCwide( ch, a, b, c );
++}
++
++void FontPlat_Win32::readCharABCwide( int ch, int &a, int &b, int &c )
++{
++	a = b = c = 0;
++
+ 	::SelectObject( dc, font );
+ 
+ 	ABC abc;
+@@ -221,6 +245,24 @@ void FontPlat_Win32::getCharABCwide( int ch, int &a, int &b, int &c )
+ 	b = maxCharWidth;
+ }
+ 
++BaseFontPlat *FontPlat_Win32::getScaled( float scale )
++{
++	// zero is the default size of GDI, it has no scaled counterpart
++	if( !tall || scale <= 1.0f || _stricmp( name, g_textScaleFace ))
++		return nullptr;
++
++	if( scaledBy == scale )
++		return scaled;
++
++	int newTall = (int)( tall * scale + ( tall > 0 ? 0.5f : -0.5f ));
++
++	// the glyphs of the old one can still be in use
++	scaled = Create( name, newTall, (int)( wide * scale + 0.5f ), rotation, weight, italic, underline, strikeout, symbol );
++	scaledBy = scale;
++
++	return scaled;
++}
++
+ int FontPlat_Win32::getTall()
+ {
+ 	return height;
+diff --git a/platform/win32/font.h b/platform/win32/font.h
+index ff22c98..40c35d0 100644
+--- a/platform/win32/font.h
++++ b/platform/win32/font.h
+@@ -28,6 +28,14 @@ public:
+ 	virtual int getTall() override;
+ 	virtual int getWide() override;
+ 	virtual void drawSetTextFont( SurfacePlat * ) override;
++	virtual BaseFontPlat *getScaled( float scale ) override;
++
++	void readCharABCwide( int ch, int &a, int &b, int &c );
++
++	BaseFontPlat *scaled;
++	float scaledBy;
++	bool abcKnown[256];
++	int abcCache[256][3];
+ 
+ private:
+ 	FontPlat_Win32();
+diff --git a/platform/xash3d-fwgs/support.h b/platform/xash3d-fwgs/support.h
+index c269ce6..1895fe8 100644
+--- a/platform/xash3d-fwgs/support.h
++++ b/platform/xash3d-fwgs/support.h
+@@ -44,6 +44,8 @@ private:
+ 
+ extern Scissor g_scissor;
+ 
++class BaseFontPlat;
++
+ // input entry points the engine calls (input.cpp)
+ void XashMouse( VGUI_MouseAction action, int code );
+ void XashKey( VGUI_KeyAction action, VGUI_KeyCode code );
+@@ -97,6 +99,7 @@ private:
+ 	enum
+ 	{
+ 		FONT_PAGE_SIZE  = 512,
++		FONT_PAGE_SIZE_BIG = 1024, // for the glyphs of a scaled surface
+ 		MAX_FONT_PAGES  = 8, // per font
+ 		MAX_PAINT_STACK = 16,
+ 		DEFAULT_COLOR   = 7,
+@@ -105,7 +108,10 @@ private:
+ 	// vgui doesn't make font atlas, we handle that ourselves
+ 	struct FontCache
+ 	{
+-		int           id;                   // Font::getId()
++		BaseFontPlat *plat;                 // not Font::getId(), fonts that share one all have -1
++		BaseFontPlat *big;                  // the font of the glyphs at the scale below, null: plat
++		float         scale;
++		int           pageSize;
+ 		int           pageCount;
+ 		unsigned char page[256];            // atlas page each glyph landed on
+ 		int           texture[MAX_FONT_PAGES];
+@@ -122,6 +128,7 @@ private:
+ 
+ 	FontCache *buildFontCache( Font *font );
+ 	void uploadFontPage( FontCache *cache, int index, const unsigned char *pixels );
++	void drawGlyph( int ch, float x, float y, float wide, float tall, int *color );
+ 	void makeCurrent( const PaintState *ps );
+ 
+ 	int   drawColor[4];
+diff --git a/platform/xash3d-fwgs/surface.cpp b/platform/xash3d-fwgs/surface.cpp
+index 1a436e9..dc9dabe 100644
+--- a/platform/xash3d-fwgs/surface.cpp
++++ b/platform/xash3d-fwgs/surface.cpp
+@@ -3,6 +3,8 @@
+ 
+ #include "vgui_internal.h"
+ #include "font.h"
++#include "platform/common/font.h"
++#include <math.h>
+ #include "support.h"
+ 
+ using namespace vgui;
+@@ -10,6 +12,13 @@ using namespace vgui;
+ Dar<XashSurface::FontCache *> XashSurface::fontCacheDar;
+ int XashSurface::fontGeneration = 0;
+ 
++// called by the engine before it paints
++extern "C" void EXPORT VGUI_SetTextScale( float scale, const char *face )
++{
++	snprintf( g_textScaleFace, sizeof( g_textScaleFace ), "%s", face ? face : "" );
++	g_textScale = ( scale > 1.01f && scale < 16.0f ) ? scale : 1.0f;
++}
++
+ static bool Q_isspace( int ch ) // locale independent
+ {
+ 	return ch == ' ' || ( ch >= '\t' && ch <= '\r' );
+@@ -29,7 +38,9 @@ XashSurface::XashSurface( Panel *embeddedPanel ) :
+ 
+ 	// DrawInit/DrawShutdown cleans up textures
+ 	for( int i = 0; i < fontCacheDar.getCount(); i++ )
++	{
+ 		delete fontCacheDar[i];
++	}
+ 
+ 	fontCacheDar.removeAll();
+ 	fontGeneration++;
+@@ -207,22 +218,30 @@ void XashSurface::uploadFontPage( FontCache *cache, int index, const unsigned ch
+ 	if( !cache->texture[index] )
+ 		cache->texture[index] = g_engine->GenerateTexture();
+ 
+-	g_engine->UploadTexture( cache->texture[index], (const char *)pixels, FONT_PAGE_SIZE, FONT_PAGE_SIZE );
++	g_engine->UploadTexture( cache->texture[index], (const char *)pixels, cache->pageSize, cache->pageSize );
+ }
+ 
+ XashSurface::FontCache *XashSurface::buildFontCache( Font *font )
+ {
+-	const int pageBytes = FONT_PAGE_SIZE * FONT_PAGE_SIZE * 4;
+ 	FontCache *cache = new FontCache;
++
++	memset( cache, 0, sizeof( *cache ));
++
++	cache->plat = font->getPlat();
++	cache->scale = g_textScale;
++	cache->big = cache->plat->getScaled( g_textScale );
++	cache->pageSize = cache->big ? FONT_PAGE_SIZE_BIG : FONT_PAGE_SIZE;
++
++	BaseFontPlat *plat = cache->big ? cache->big : cache->plat;
++	const int pageSize = cache->pageSize;
++	const int pageBytes = pageSize * pageSize * 4;
+ 	unsigned char *pixels = new unsigned char[pageBytes];
+-	int tall = font->getTall();
++	int tall = plat->getTall();
+ 	int x = 0, y = 0, pageIndex = 0;
+ 	bool pageLimitHit = false;
+ 
+-	memset( cache, 0, sizeof( *cache ));
+ 	memset( pixels, 0, pageBytes );
+ 
+-	cache->id = font->getId();
+ 	cache->generation = fontGeneration;
+ 
+ 	// a1ba, TODO: use lightmap atlas generator here later
+@@ -234,14 +253,14 @@ XashSurface::FontCache *XashSurface::buildFontCache( Font *font )
+ 		if( Q_isspace( ch ))
+ 			continue;
+ 
+-		font->getCharABCwide( ch, a, b, c );
++		plat->getCharABCwide( ch, a, b, c );
+ 
+-		if( x + b > FONT_PAGE_SIZE ) // doesn't fit in this row anymore
++		if( x + b > pageSize ) // doesn't fit in this row anymore
+ 		{
+ 			x = 0;
+ 			y += tall + 1;
+ 
+-			if( y + tall > FONT_PAGE_SIZE ) // ...and the new row doesn't fit on this page
++			if( y + tall > pageSize ) // ...and the new row doesn't fit on this page
+ 			{
+ 				uploadFontPage( cache, pageIndex, pixels );
+ 
+@@ -256,13 +275,13 @@ XashSurface::FontCache *XashSurface::buildFontCache( Font *font )
+ 			}
+ 		}
+ 
+-		font->getCharRGBA( ch, x, y, FONT_PAGE_SIZE, FONT_PAGE_SIZE, pixels );
++		plat->getCharRGBA( ch, x, y, pageSize, pageSize, pixels );
+ 
+ 		cache->page[ch] = (unsigned char)pageIndex;
+-		cache->coord[ch][0] = (float)((double)x / FONT_PAGE_SIZE );
+-		cache->coord[ch][1] = (float)((double)y / FONT_PAGE_SIZE );
+-		cache->coord[ch][2] = (float)((double)( x + b ) / FONT_PAGE_SIZE );
+-		cache->coord[ch][3] = (float)((double)( y + tall ) / FONT_PAGE_SIZE );
++		cache->coord[ch][0] = (float)((double)x / pageSize );
++		cache->coord[ch][1] = (float)((double)y / pageSize );
++		cache->coord[ch][2] = (float)((double)( x + b ) / pageSize );
++		cache->coord[ch][3] = (float)((double)( y + tall ) / pageSize );
+ 
+ 		x += b + 1; // one pixel of padding
+ 	}
+@@ -290,11 +309,11 @@ void XashSurface::drawSetTextFont( Font *font )
+ 	if( !font )
+ 		return;
+ 
+-	int id = font->getId();
++	BaseFontPlat *plat = font->getPlat();
+ 
+ 	for( int i = 0; i < fontCacheDar.getCount(); i++ )
+ 	{
+-		if( fontCacheDar[i]->id == id )
++		if( fontCacheDar[i]->plat == plat && fontCacheDar[i]->scale == g_textScale )
+ 			currentFontCache = fontCacheDar[i]; // scan on, the last match wins
+ 	}
+ 
+@@ -307,6 +326,28 @@ void XashSurface::drawSetTextFont( Font *font )
+ 		currentFontCache = buildFontCache( font );
+ }
+ 
++void XashSurface::drawGlyph( int ch, float x, float y, float wide, float tall, int *color )
++{
++	vpoint_t topLeft, bottomRight, clippedTopLeft, clippedBottomRight;
++
++	// already translated, don't translate again
++	topLeft.point[0] = x;
++	topLeft.point[1] = y;
++	bottomRight.point[0] = x + wide;
++	bottomRight.point[1] = y + tall;
++	topLeft.coord[0] = currentFontCache->coord[ch][0];
++	topLeft.coord[1] = currentFontCache->coord[ch][1];
++	bottomRight.coord[0] = currentFontCache->coord[ch][2];
++	bottomRight.coord[1] = currentFontCache->coord[ch][3];
++
++	if( g_scissor.clip( topLeft, bottomRight, clippedTopLeft, clippedBottomRight ))
++	{
++		g_engine->BindTexture( currentFontCache->texture[currentFontCache->page[ch]] );
++		g_engine->SetupDrawingImage( color );
++		g_engine->DrawQuad( &clippedTopLeft, &clippedBottomRight );
++	}
++}
++
+ void XashSurface::drawPrintText( const char *text, int textLen )
+ {
+ 	if( !text || textLen <= 0 )
+@@ -352,49 +393,77 @@ void XashSurface::drawPrintText( const char *text, int textLen )
+ 		color[3] = textColor[3]; // alpha always comes from the latched text colour
+ 	}
+ 
+-	int x = textPos[0] + translate[0];
+-	int y = textPos[1] + translate[1];
+-	int tall = currentFont->getTall();
++	const int x = textPos[0] + translate[0];
++	const int y = textPos[1] + translate[1];
++	const int tall = currentFont->getTall();
++	BaseFontPlat *big = currentFontCache->big;
++	const float scale = currentFontCache->scale;
+ 	int advance = 0;
+ 
+-	for( int i = 0; i < textLen; i++ )
++	while( textLen > 0 )
+ 	{
+-		int ch = g_engine->ProcessUtfChar( (unsigned char)text[i] );
++		int chars[256];
++		int count = 0, wide = 0, bigWide = 0;
++		int a, b, c;
+ 
+-		if( !ch ) // incomplete multi-byte sequence
+-			continue;
++		for( ; textLen > 0 && count < 256; text++, textLen-- )
++		{
++			int ch = g_engine->ProcessUtfChar( (unsigned char)*text );
+ 
+-		if( ch < 0 || ch > 255 ) // the decoder shouldn't hand us these, but the tables are 256 entries
+-			continue;
++			if( !ch ) // incomplete multi-byte sequence
++				continue;
+ 
+-		int a, b, c;
++			if( ch < 0 || ch > 255 ) // the decoder shouldn't hand us these, but the tables are 256 entries
++				continue;
++
++			chars[count++] = ch;
++
++			currentFont->getCharABCwide( ch, a, b, c );
++			wide += a + b + c;
++
++			if( big )
++			{
++				big->getCharABCwide( ch, a, b, c );
++				bigWide += a + b + c;
++			}
++		}
+ 
+-		currentFont->getCharABCwide( ch, a, b, c );
+-		advance += a;
++		if( !count )
++			break;
+ 
+-		if( !Q_isspace( ch )) // no glyph was rasterised for whitespace
++		if( big )
+ 		{
+-			vpoint_t topLeft, bottomRight, clippedTopLeft, clippedBottomRight;
+-
+-			// already translated, don't translate again
+-			topLeft.point[0] = x + advance;
+-			topLeft.point[1] = y;
+-			bottomRight.point[0] = topLeft.point[0] + b;
+-			bottomRight.point[1] = y + tall;
+-			topLeft.coord[0] = currentFontCache->coord[ch][0];
+-			topLeft.coord[1] = currentFontCache->coord[ch][1];
+-			bottomRight.coord[0] = currentFontCache->coord[ch][2];
+-			bottomRight.coord[1] = currentFontCache->coord[ch][3];
+-
+-			if( g_scissor.clip( topLeft, bottomRight, clippedTopLeft, clippedBottomRight ))
++			// the layout was made with the widths of the small font: the text keeps its width, the difference goes between the
++			// characters. Every glyph is on a pixel of the window, so it is not blurred
++			const float bigTall = (float)big->getTall();
++			const float extra = ( wide - bigWide / scale ) / count;
++			const float glyphY = floorf(( y + tall * 0.5f ) * scale - bigTall * 0.5f + 0.5f ) / scale;
++			float pen = x + advance + extra * 0.5f;
++
++			for( int i = 0; i < count; i++ )
+ 			{
+-				g_engine->BindTexture( currentFontCache->texture[currentFontCache->page[ch]] );
+-				g_engine->SetupDrawingImage( color );
+-				g_engine->DrawQuad( &clippedTopLeft, &clippedBottomRight );
++				big->getCharABCwide( chars[i], a, b, c );
++
++				if( !Q_isspace( chars[i] ))
++					drawGlyph( chars[i], floorf( pen * scale + a + 0.5f ) / scale, glyphY, b / scale, bigTall / scale, color );
++
++				pen += ( a + b + c ) / scale + extra;
+ 			}
++
++			advance += wide;
++			continue;
+ 		}
+ 
+-		advance += b + c;
++		for( int i = 0; i < count; i++ )
++		{
++			currentFont->getCharABCwide( chars[i], a, b, c );
++			advance += a;
++
++			if( !Q_isspace( chars[i] )) // no glyph was rasterised for whitespace
++				drawGlyph( chars[i], x + advance, y, b, tall, color );
++
++			advance += b + c;
++		}
+ 	}
+ 
+ 	// so that consecutive calls continue where this one stopped

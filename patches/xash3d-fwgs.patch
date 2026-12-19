@@ -2720,6 +2720,64 @@ index e74a4d2..c12ac7e 100644
  		if( s_bgTrack.source == key_menu && cls.key_dest != key_menu ) return;
  	}
  	else if( cls.key_dest == key_console )
+diff --git a/engine/client/vgui/vgui_draw.c b/engine/client/vgui/vgui_draw.c
+index e57f561..35b3ffe 100644
+--- a/engine/client/vgui/vgui_draw.c
++++ b/engine/client/vgui/vgui_draw.c
+@@ -38,6 +38,7 @@ typedef struct vgui_static_s
+ 	vgui_support_interface_t dllFuncs;
+ 	legacy_vguiapi_t legacy; // only used with legacy API, support library keeps the pointer to it
+ 	qboolean from_client; // vgui_support API is provided by the client library
++	void (*SetTextScale)( float scale, const char *face ); // optional export, the size of the glyphs when the HUD is scaled
+ 
+ 	vgui_reusable_texture_t *textures;
+ 	int texture_id;
+@@ -469,11 +470,19 @@ qboolean VGui_LoadProgs( HINSTANCE hInstance )
+ 		return false;
+ 	}
+ 
++	vgui.SetTextScale = COM_GetProcAddress( hInstance, "VGUI_SetTextScale" );
+ 	vgui.initialized = true;
+ 	vgui.from_client = client;
+ 	return true;
+ }
+ 
++// the client measures its texts before the first frame, so it is also called at the startup
++static void VGui_UpdateTextScale( void )
++{
++	if( vgui.SetTextScale && clgame.scrInfo.iHeight > 0 )
++		vgui.SetTextScale((float)refState.height / (float)clgame.scrInfo.iHeight, "Trebuchet MS" ); // the face of the custom style
++}
++
+ /*
+ ================
+ VGui_Startup
+@@ -487,6 +496,8 @@ void VGui_Startup( HINSTANCE clientInstance, int width, int height )
+ 	if( !vgui.initialized )
+ 		return;
+ 
++	VGui_UpdateTextScale();
++
+ 	height = Q_max( 480, height );
+ 
+ 	if( width <= 640 ) width = 640;
+@@ -527,6 +538,7 @@ void VGui_Shutdown( void )
+ 	memset( &vgui.dllFuncs, 0, sizeof( vgui.dllFuncs ));
+ 	memset( &vgui.legacy, 0, sizeof( vgui.legacy ));
+ 	vgui.hInstance = NULL;
++	vgui.SetTextScale = NULL;
+ 	vgui.from_client = false;
+ }
+ 
+@@ -724,6 +736,8 @@ void VGui_MouseMove( int x, int y )
+ 
+ void VGui_Paint( void )
+ {
++	VGui_UpdateTextScale();
++
+ 	if( vgui.dllFuncs.Paint )
+ 		vgui.dllFuncs.Paint();
+ 
 diff --git a/engine/client/vid_common.c b/engine/client/vid_common.c
 index aea8bb4..740a3d0 100644
 --- a/engine/client/vid_common.c

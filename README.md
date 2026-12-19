@@ -42,7 +42,8 @@ The `patches` folder holds our changes, to apply on these projects:
 | `mainui_cpp.patch` | [mainui_cpp](https://github.com/FWGS/mainui_cpp), `cs16-client` branch (menu) | `cebefee67ee54aef2ee19419dad67a38c72bad86` |
 | `dod13-client.patch` | [whamemer/dod13-client](https://github.com/whamemer/dod13-client) (client, Half-Life 1 SDK license) | `9287e8e7b1839234ab2b8722eddb8510c7b1537c` |
 | `ReGameDLL_DOD.patch` | [whamemer/ReGameDLL_DOD](https://github.com/whamemer/ReGameDLL_DOD) (server) | `10d50683c20465a9802565c93268bf6452e6a67e` |
+| `freevgui.patch` | [FWGS/freevgui](https://github.com/FWGS/freevgui) (panels of the match, in `3rdparty/freevgui` of the engine) | `410c35cd7ed4271ebc0b49ddb5351a248447c319` |
 
-Used without changes, at the versions pinned by dod13-client: [YaPB for Day of Defeat](https://github.com/whamemer/yapb) (bots) and [freevgui](https://github.com/FWGS/freevgui). Also [SDL2](https://www.libsdl.org/) and the Steamworks redistributable. This project would not exist without the work of their authors, in particular whamemer, who restored the Day of Defeat client. Each part keeps its own license. The launcher (`launcher` folder) is under the MIT license.
+Used without changes, at the version pinned by dod13-client: [YaPB for Day of Defeat](https://github.com/whamemer/yapb) (bots). Also [SDL2](https://www.libsdl.org/) and the Steamworks redistributable. This project would not exist without the work of their authors, in particular whamemer, who restored the Day of Defeat client. Each part keeps its own license. The launcher (`launcher` folder) is under the MIT license.
 
 Day of Defeat, Half-Life and Steam are trademarks of Valve Corporation.

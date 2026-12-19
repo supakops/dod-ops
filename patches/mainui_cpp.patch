@@ -952,10 +952,10 @@ index 6760f6a..d6b4daf 100644
  {
 diff --git a/lang/dodops_french.txt b/lang/dodops_french.txt
 new file mode 100644
-index 0000000..9f33712
+index 0000000..9163c14
 --- /dev/null
 +++ b/lang/dodops_french.txt
-@@ -0,0 +1,561 @@
+@@ -0,0 +1,556 @@
 +"lang"
 +{
 +"Language" "French"
@@ -1417,11 +1417,6 @@ index 0000000..9f33712
 +"Below the minimap"	"Sous la minicarte"
 +"Far"	"Éloigné"
 +"The map key also shows the small map"	"La touche de carte montre aussi la petite carte"
-+"Minimap: teammates"	"Minicarte : équipiers"
-+"Minimap: flags"	"Minicarte : drapeaux"
-+"Minimap: objects"	"Minicarte : objets"
-+"Minimap: grenades"	"Minicarte : grenades"
-+"Minimap: markers"	"Minicarte : marqueurs"
 +"Objectives"	"Objectifs"
 +"Objective timer"	"Chrono des objectifs"
 +"Reinforcements"	"Renforts"
@@ -5307,10 +5302,10 @@ index 1ed8bbd..0000000
 -}
 diff --git a/menus/Hud.cpp b/menus/Hud.cpp
 new file mode 100644
-index 0000000..433f9d1
+index 0000000..29145b8
 --- /dev/null
 +++ b/menus/Hud.cpp
-@@ -0,0 +1,569 @@
+@@ -0,0 +1,564 @@
 +/*
 +Hud.cpp - HUD editor: style, colors, minimap and elements of the HUD, with the HUD behind the page
 +
@@ -5810,13 +5805,8 @@ index 0000000..433f9d1
 +	list.AddSlider( "Flag and object size (%)", "cl_minimap_iconsize", 50, 200, 5, 0, 100 );
 +	id[CMenuHudPreview::I_MAPPLAYERS] = list.nrows;
 +	list.AddSlider( "Player icon size (%)", "cl_minimap_playersize", 50, 200, 5, 0, 100 );
-+	list.AddToggle( "The map key also shows the small map", "cl_dmsmallmap", true );
-+	list.AddToggle( "Minimap: teammates", "cl_dmshowplayers", true );
-+	list.AddToggle( "Minimap: flags", "cl_dmshowflags", true );
-+	list.AddToggle( "Minimap: objects", "cl_dmshowobjects", true );
-+	list.AddToggle( "Minimap: grenades", "cl_dmshowgrenades", true );
 +	id[CMenuHudPreview::I_MAPLAST] = list.nrows;
-+	list.AddToggle( "Minimap: markers", "cl_dmshowmarkers", true );
++	list.AddToggle( "The map key also shows the small map", "cl_dmsmallmap", true );
 +
 +	list.AddHeader( "Elements" );
 +	id[CMenuHudPreview::I_OBJ] = list.nrows;

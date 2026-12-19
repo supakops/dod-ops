@@ -31,3 +31,9 @@ Ranked matches are not available yet.
 ## Privacy
 
 No personal data, statistics or telemetry. The launcher only downloads files from this repository; bug report logs stay on your desktop until you post them. In game, it connects to Steam, to the server lists and to the servers you join.
+
+## Credits
+
+Built on [Xash3D FWGS](https://github.com/FWGS/xash3d-fwgs/tree/bc1b4515e1f61ebdb76465b498aec1bedde12217) (GPL v3), [mainui_cpp](https://github.com/FWGS/mainui_cpp/tree/cebefee67ee54aef2ee19419dad67a38c72bad86), [freevgui](https://github.com/FWGS/freevgui/tree/410c35cd7ed4271ebc0b49ddb5351a248447c319), [dod13-client](https://github.com/whamemer/dod13-client/tree/9287e8e7b1839234ab2b8722eddb8510c7b1537c) (Half-Life 1 SDK license), [ReGameDLL_DOD](https://github.com/whamemer/ReGameDLL_DOD/tree/10d50683c20465a9802565c93268bf6452e6a67e) and [YaPB](https://github.com/whamemer/yapb). Our changes are in the `patches` folder, to apply on the versions linked here. Each project keeps its own license; the launcher is under the MIT license.
+
+Day of Defeat, Half-Life and Steam are trademarks of Valve Corporation.

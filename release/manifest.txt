@@ -1,17 +1,17 @@
 dodops-manifest 1
-version 0.1.2
+version 0.1.3
 base files/
 launcher ced1eb9365e8766adfd58753ed6f8999dd2e552db52f32c7bb23c4c74ba6aa64 282112 DODOPS.exe
 file 3bcb18f833dcdbc92ae77d183a56f8322fcb58ce510d49800fb874a3e46055b9 1338880 SDL2.dll
-file 05e2579459bc8c9038088cb37b3b8ee611b22390fb235945c9fc31c52f51f653 1351168 dod/cl_dlls/client.dll
-file 69c273316a3a11dd06b9bc9eb6ba1c92ada076c397aa2fb0783e7f536c4f88c6 652800 dod/cl_dlls/menu.dll
-file 12a3ef269ee76b6acc576f7334ba31242c4c768f27f593ced13161bc204e5b04 1168896 dod/dlls/dod.dll
+file 29806599fdb9fe2a11285392de2d8fc18965fa35e73ad0b0adcf5b1d36059d8c 1354752 dod/cl_dlls/client.dll
+file 4fa13386f6d322ba25e5dd6c8271b38952ff1903ca1225f562b1eda7ed72598a 656384 dod/cl_dlls/menu.dll
+file b3e100b8836765dcdabb1353431bb6a5bff31934226582d52234cb74e38bfebd 1168896 dod/dlls/dod.dll
 file c086f222403262b1ebe58a4eea11a11ca10d67f51c5416d2f5dffaf76615f15d 1389056 dod/dlls/yapb.dll
 file 8d0bb75af020226c83e6fcdf34e7af4da42b03f26cd2dd5b3d6db7aea9d720d1 16402 dod/dodops_icon.tga
-file 4a30c89b8b5ed663893703313d6140ee84a9d09616cc114d6207b8bd297dbe2d 3842932 dod/extras.pk3
-file 7d42447a87375afdc5654345d1ec7a240c49f9630778ac974f7f76771b0a0989 22775 dod/resource/dodops_french.txt
+file 5e9389892f1b4d99a0fffa5159c5bc28136ef50be6cddaa353d4fd518cc897d4 3842937 dod/extras.pk3
+file 48226a8217ea877448e7226a272e730dae8a41a341d619f4b0e2a3aa4a1f5603 23211 dod/resource/dodops_french.txt
 file b8dc29572b4f9a0cc5f251d2b99a753895d888140ccc6105841dc928c902b30a 747520 filesystem_stdio.dll
-file 69c273316a3a11dd06b9bc9eb6ba1c92ada076c397aa2fb0783e7f536c4f88c6 652800 menu.dll
+file 4fa13386f6d322ba25e5dd6c8271b38952ff1903ca1225f562b1eda7ed72598a 656384 menu.dll
 file 30acb6bee55524ec100d52a050bc5f6355ffdcdfa46e58466a180d735e2f0479 1102336 ref_gl.dll
 file a3041a485f12db2fdd5f25b10a19c09f2b08c9caa046c8c22737e084723c4277 253952 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
@@ -19,6 +19,11 @@ file 5ab4691529010b971aefefb5d4040e943f96992c964948002b9935858d241186 1700703 va
 file 40f04d48344ed91f8a4d2e57f1b82ee80f3c69f22fa944c9869184e50db29766 980480 vgui.dll
 file eb5fc8f714141b52a9273fd6db91ea700634b6b98296d9a3098aa81503c4966b 3990016 xash.dll
 file f6477437212206a6276c587e95db09a47300f918e8e7c28b85fd5072acdc0235 533504 xash3d.exe
+note # 0.1.3
+note Minimap: Sliders for its size, its zoom, and the size of the flags and of the players on it.
+note Objectives: They can go on the side of the minimap, above or below it, or swap sides with it.
+note Voice commands: With the custom HUD, the menus of the C, V and B keys are a list on the left again.
+note View: The view no longer tilts when you strafe, in local games and on servers hosted with DoD:OPS.
 note # 0.1.2
 note Text: With the custom HUD, the menus of the match, the scores, the chat and the messages have the same font as the rest of the HUD.
 note Sharpness: The text of these menus is no longer blurry when the HUD is enlarged.
@@ -32,6 +37,11 @@ note First version: Day of Defeat on a recent engine, with a new menu in English
 note HUD: The original one, or a custom one with your own color and opacity.
 note Crosshair: Size, gap, color, and a code to share it.
 note Bots: On the maps of the game, with their number and level in Create server.
+notefr # 0.1.3
+notefr Minicarte : Des curseurs pour sa taille, son zoom, et la taille des drapeaux et des joueurs.
+notefr Objectifs : Ils peuvent passer du côté de la minicarte, au-dessus ou en dessous, ou changer de côté avec elle.
+notefr Commandes vocales : Avec le HUD personnalisé, les menus des touches C, V et B forment de nouveau une liste à gauche.
+notefr Vue : La vue ne penche plus quand vous courez de côté, en partie locale et sur les serveurs hébergés avec DoD:OPS.
 notefr # 0.1.2
 notefr Textes : Avec le HUD personnalisé, les menus de la partie, les scores, le chat et les messages ont la même police que le reste du HUD.
 notefr Netteté : Le texte de ces menus n'est plus flou quand le HUD est agrandi.

@@ -3273,6 +3273,60 @@ index 0000000..22a1cd3
 +		HudText( x + 8, iRowY, iWide - 16, PERF_ROW, rows[i].szValue, 14, rows[i].color, HUDTEXT_RIGHT );
 +	}
 +}
+diff --git a/cl_dll/scope.cpp b/cl_dll/scope.cpp
+index 59eae12..a456cd1 100644
+--- a/cl_dll/scope.cpp
++++ b/cl_dll/scope.cpp
+@@ -278,6 +278,14 @@ void CHudScope::DrawTriApiScope( void )
+ 		width = (float)( tan( fov_x / 360.0 * M_PI ) * dist * 1.1 );
+ 		height = (float)( tan( fov_y / 360.0 * M_PI ) * dist * 1.1 );
+ 
++#if SCOPE_WIDESCREEN_FIX
++		// the picture is made for 4:3: on a widescreen it keeps its shape, the sides are filled with its border
++		float fullwidth = width;
++
++		if( width > height * 4.0f / 3.0f )
++			width = height * 4.0f / 3.0f;
++#endif
++
+ 		if( gHUD.m_fPlayerDead )
+ 			view.z = 80.0f;
+ 
+@@ -384,6 +392,34 @@ void CHudScope::DrawTriApiScope( void )
+ 			}
+ 
+ 			gEngfuncs.pTriAPI->End();
++
++#if SCOPE_WIDESCREEN_FIX
++			if( fullwidth > width )
++			{
++				// frames: upper left, upper right, lower right, lower left
++				bool bRight = i == 1 || i == 2;
++				float flEdge = bRight ? 0.99f : 0.01f;
++				vec3_t bottom = org + up * ( i >= 2 ? -height : 0.0f );
++				vec3_t top = bottom + up * height;
++				vec3_t left = right * ( bRight ? width : -fullwidth );
++				vec3_t rightside = right * ( bRight ? fullwidth : -width );
++
++				gEngfuncs.pTriAPI->Begin( TRI_QUADS );
++				gEngfuncs.pTriAPI->TexCoord2f( flEdge, 0.99f );
++				temporg = bottom + left;
++				gEngfuncs.pTriAPI->Vertex3fv( temporg );
++				gEngfuncs.pTriAPI->TexCoord2f( flEdge, 0.01f );
++				temporg = top + left;
++				gEngfuncs.pTriAPI->Vertex3fv( temporg );
++				gEngfuncs.pTriAPI->TexCoord2f( flEdge, 0.01f );
++				temporg = top + rightside;
++				gEngfuncs.pTriAPI->Vertex3fv( temporg );
++				gEngfuncs.pTriAPI->TexCoord2f( flEdge, 0.99f );
++				temporg = bottom + rightside;
++				gEngfuncs.pTriAPI->Vertex3fv( temporg );
++				gEngfuncs.pTriAPI->End();
++			}
++#endif
+ 		}
+ 	}
+ }
 diff --git a/cl_dll/vgui/dodclientscoreboard.cpp b/cl_dll/vgui/dodclientscoreboard.cpp
 index 8d7d3a4..cf7312e 100644
 --- a/cl_dll/vgui/dodclientscoreboard.cpp

@@ -59,7 +59,7 @@
 #define MANIFEST_HEADER "dodops-manifest 1"
 #define STEAM_APPID L"30"
 
-#define LAUNCHER_VERSION L"0.1.1"
+#define LAUNCHER_VERSION L"0.1.2"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/dod-ops/main/release/manifest.txt"
 #define MAX_FILES 2048

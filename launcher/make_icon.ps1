@@ -1,42 +1,70 @@
-# Draws the icon of the project (our own drawing): dodops.ico for the launcher, dodops_icon.tga for the window of the game.
+﻿# Draws the icon of the project (our own drawing): half a star, half a cross, brass edges.
+# dodops.ico for the launcher and the game, dodops_icon.tga for the window of the game.
 Add-Type -AssemblyName System.Drawing
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
-$big = New-Object Drawing.Bitmap 256, 256
-$g = [Drawing.Graphics]::FromImage($big)
-$g.SmoothingMode = 'AntiAlias'
-function Brush($r, $gr, $b) { New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb($r, $gr, $b)) }
-$brass = Brush 208 162 76
-$light = Brush 226 184 98
-$olive = Brush 90 94 56
+function Color($hex) { [Drawing.ColorTranslator]::FromHtml("#$hex") }
+function Pt([double]$x, [double]$y) { New-Object Drawing.PointF $x, $y }
+function Shade($top, $bottom) { New-Object Drawing.Drawing2D.LinearGradientBrush (New-Object Drawing.RectangleF 0, -1, 256, 258), (Color $top), (Color $bottom), 90 }
+$brass = Color 'd0a24c'
 
-$g.FillRectangle((Brush 23 20 15), 0, 0, 256, 256)
-$g.DrawRectangle((New-Object Drawing.Pen $brass, 12), 6, 6, 243, 243)
-# helmet: dome, rim, strap
-$g.FillPie($olive, 44, 52, 168, 190, 180, 180)
-$g.FillRectangle($brass, 30, 146, 196, 14)
-$g.DrawArc((New-Object Drawing.Pen $brass, 9), 66, 92, 124, 126, 0, 180)
-# star
-$pts = @()
-for ($i = 0; $i -lt 10; $i++) {
+$star = New-Object Drawing.Drawing2D.GraphicsPath
+$pts = for ($i = 0; $i -lt 10; $i++) {
 	$a = -[Math]::PI / 2 + $i * [Math]::PI / 5
-	$r = 34; if ($i % 2) { $r = 14 }
-	$pts += New-Object Drawing.PointF (128 + $r * [Math]::Cos($a)), (106 + $r * [Math]::Sin($a))
+	$r = 115; if ($i % 2) { $r = 44 }
+	Pt (128 + $r * [Math]::Cos($a)) (138 + $r * [Math]::Sin($a))
 }
-$g.FillPolygon($light, [Drawing.PointF[]]$pts)
-$g.Dispose()
+$star.AddPolygon([Drawing.PointF[]]$pts)
 
-function Resized($n) {
+$cross = New-Object Drawing.Drawing2D.GraphicsPath
+for ($k = 0; $k -lt 4; $k++) {
+	$arm = New-Object Drawing.Drawing2D.GraphicsPath
+	$arm.AddBezier((Pt 112 112), (Pt 111 72), (Pt 100 42), (Pt 82 24))
+	$arm.AddLine((Pt 82 24), (Pt 174 24))
+	$arm.AddBezier((Pt 174 24), (Pt 156 42), (Pt 145 72), (Pt 144 112))
+	$m = New-Object Drawing.Drawing2D.Matrix
+	$m.RotateAt(90 * $k, (Pt 128 128))
+	$arm.Transform($m)
+	$cross.AddPath($arm, $true)
+}
+$cross.CloseFigure()
+
+# every size is drawn on its own (4 times larger, then reduced), so the edges stay visible in the small ones
+function Icon($n) {
+	$big = New-Object Drawing.Bitmap (4 * $n), (4 * $n)
+	$g = [Drawing.Graphics]::FromImage($big)
+	$g.SmoothingMode = 'AntiAlias'; $g.PixelOffsetMode = 'HighQuality'
+	$g.ScaleTransform(4 * $n / 256, 4 * $n / 256)
+	$px = 256 / $n
+	$line = [Math]::Max(4, $px); if ($n -le 24) { $line = 0.7 * $px }
+	$frame = [Math]::Max(9, $px)
+	$split = [Math]::Max(4, 0.8 * $px)
+	$halves = @(
+		@{ x = 0; back = (Shade '1f4a2a' '0d2a16'); path = $star; fill = (Shade 'f4efe2' 'd9d0ba') },
+		@{ x = 128; back = (Shade 'a81c1c' '6a0f10'); path = $cross; fill = (Shade '24211c' '0e0c0a') })
+	foreach ($h in $halves) {
+		$rect = New-Object Drawing.RectangleF $h.x, 0, 128, 256
+		$g.SetClip($rect)
+		$g.FillRectangle($h.back, $rect)
+		$pen = New-Object Drawing.Pen $brass, (2 * $line); $pen.MiterLimit = 6
+		$g.DrawPath($pen, $h.path)
+		$g.FillPath($h.fill, $h.path)
+	}
+	$g.ResetClip()
+	$g.FillRectangle((New-Object Drawing.SolidBrush $brass), (128 - $split / 2), 0, $split, 256)
+	$g.DrawRectangle((New-Object Drawing.Pen $brass, $frame), ($frame / 2), ($frame / 2), (256 - $frame), (256 - $frame))
+	$g.Dispose()
+
 	$b = New-Object Drawing.Bitmap $n, $n
 	$q = [Drawing.Graphics]::FromImage($b)
 	$q.InterpolationMode = 'HighQualityBicubic'; $q.PixelOffsetMode = 'HighQuality'
 	$at = New-Object Drawing.Imaging.ImageAttributes; $at.SetWrapMode('TileFlipXY')
-	$q.DrawImage($big, (New-Object Drawing.Rectangle 0, 0, $n, $n), 0, 0, 256, 256, 'Pixel', $at)
-	$q.Dispose()
+	$q.DrawImage($big, (New-Object Drawing.Rectangle 0, 0, $n, $n), 0, 0, $big.Width, $big.Height, 'Pixel', $at)
+	$q.Dispose(); $big.Dispose()
 	return $b
 }
 
-$sizes = 16, 24, 32, 48, 64, 256
-$png = foreach ($n in $sizes) { $m = New-Object IO.MemoryStream; (Resized $n).Save($m, [Drawing.Imaging.ImageFormat]::Png); , $m.ToArray() }
+$sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
+$png = foreach ($n in $sizes) { $m = New-Object IO.MemoryStream; (Icon $n).Save($m, [Drawing.Imaging.ImageFormat]::Png); , $m.ToArray() }
 $o = New-Object IO.MemoryStream
 $w = New-Object IO.BinaryWriter $o
 $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count)
@@ -49,7 +77,7 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 foreach ($p in $png) { $w.Write([byte[]]$p) }
 [IO.File]::WriteAllBytes("$here\dodops.ico", $o.ToArray())
 
-$n = 64; $b = Resized $n
+$n = 64; $b = Icon $n
 $tga = New-Object byte[] (18 + $n * $n * 4)
 $tga[2] = 2; $tga[12] = $n; $tga[14] = $n; $tga[16] = 32; $tga[17] = 8
 for ($y = 0; $y -lt $n; $y++) { for ($x = 0; $x -lt $n; $x++) {
@@ -57,4 +85,4 @@ for ($y = 0; $y -lt $n; $y++) { for ($x = 0; $x -lt $n; $x++) {
 	$tga[$k] = $c.B; $tga[$k + 1] = $c.G; $tga[$k + 2] = $c.R; $tga[$k + 3] = $c.A
 } }
 [IO.File]::WriteAllBytes("$here\dodops_icon.tga", $tga)
-$big.Save("$env:TEMP\dodops_icon_preview.png")
+(Icon 256).Save("$env:TEMP\dodops_icon_preview.png")

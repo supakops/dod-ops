@@ -4138,6 +4138,34 @@ index d4e4383..7be8dcb 100644
  			{
  				int fontRes = 640;
  				if ( m_xRes >= 1600 )
+diff --git a/cl_dll/vgui/vgui_TeamFortressViewport.cpp b/cl_dll/vgui/vgui_TeamFortressViewport.cpp
+index 80f5415..ed70ad6 100644
+--- a/cl_dll/vgui/vgui_TeamFortressViewport.cpp
++++ b/cl_dll/vgui/vgui_TeamFortressViewport.cpp
+@@ -1401,6 +1401,7 @@ void TeamFortressViewport::UpdateCursorState()
+ 	if( IsSpectatorBarVisible() || m_pCurrentMenu || m_pTeamMenu->isVisible() || GetClientVoiceMgr()->IsInSquelchMode() )
+ 	{
+ 		CurrentMouseInput()->IN_SetVisibleMouse(true);
++		gEngfuncs.pfnSetMouseEnable( true ); // DoD:OPS: the engine shows the cursor
+ 		IgnoreNextMouseDelta();
+ 		App::getInstance()->setCursorOveride( App::getInstance()->getScheme()->getCursor(Scheme::scu_arrow) );
+ 		return;
+@@ -1411,6 +1412,7 @@ void TeamFortressViewport::UpdateCursorState()
+ 		if( gHUD.m_pCvarStealMouse->value != 0.0f )
+ 		{
+ 			CurrentMouseInput()->IN_SetVisibleMouse(true);
++		gEngfuncs.pfnSetMouseEnable( true ); // DoD:OPS: the engine shows the cursor
+ 			IgnoreNextMouseDelta();
+ 			App::getInstance()->setCursorOveride( App::getInstance()->getScheme()->getCursor(Scheme::scu_arrow) );
+ 			return;
+@@ -1419,6 +1421,7 @@ void TeamFortressViewport::UpdateCursorState()
+ 
+ 	App::getInstance()->setCursorOveride( App::getInstance()->getScheme()->getCursor(Scheme::scu_none) );
+ 	CurrentMouseInput()->IN_SetVisibleMouse(false);
++	gEngfuncs.pfnSetMouseEnable( false ); // DoD:OPS: the engine takes the mouse back for the game
+ 
+ 	// Don't reset mouse in demo playback
+ 	if( !gEngfuncs.pDemoAPI->IsPlayingback() )
 diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
 index 75bb8d1..3c3e9ab 100644
 --- a/cl_dll/view.cpp

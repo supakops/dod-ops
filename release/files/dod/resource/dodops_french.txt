@@ -552,5 +552,9 @@
 "< Random Map >"	"< Carte au hasard >"
 "Do you wish to stop playing now?"	"Voulez-vous quitter le jeu ?"
 "Available in a game"	"Disponible en jeu"
+"Don't tell me again"	"Ne plus me le dire"
+"Join anyway"	"Rejoindre quand même"
+"This server is protected by VAC (Valve Anti-Cheat). DoD:OPS is not a Valve client: you join it at your own risk, your Steam account included."	"Ce serveur est protégé par VAC (Valve Anti-Cheat). DoD:OPS n'est pas un client de Valve : vous le rejoignez à vos propres risques, y compris pour votre compte Steam."
+"Find a game and join it"	"Trouver une partie et la rejoindre"
 }
 }

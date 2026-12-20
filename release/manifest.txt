@@ -1,24 +1,31 @@
 dodops-manifest 1
-version 0.1.4
+version 0.1.5
 base files/
-launcher 1201d2b7c4890f4ba056d0f9dc028a4217bad7816761b55aa105ed59b1635459 284672 DODOPS.exe
+launcher c34893c2e0759192d9f6ec3698443440acb893772ae06ac1bda035cd1e4cd5bf 321536 DODOPS.exe
 file 3bcb18f833dcdbc92ae77d183a56f8322fcb58ce510d49800fb874a3e46055b9 1338880 SDL2.dll
-file 9c055149c3ca195f571bf4fd978f1c4df5f5f39abef7a77a53a52df0b3fd4cf0 1355776 dod/cl_dlls/client.dll
-file 1e69ec2f836d6bf4a4cf606106f036664e31f121285d381ac4671a857f4963fd 655360 dod/cl_dlls/menu.dll
+file c20bdd8ee338f0ab5ae662adcfe35be0c83be2ced0f39771f414cce5260fb93e 1356288 dod/cl_dlls/client.dll
+file abf198e63d116e65bcfa817f2b7a5d8999920df2df81ceb2d773136128468fae 656384 dod/cl_dlls/menu.dll
 file cf17100f6675615b410fa5806f9f3ae12a5266a12fbcda9841992ea70814572e 1168896 dod/dlls/dod.dll
 file c086f222403262b1ebe58a4eea11a11ca10d67f51c5416d2f5dffaf76615f15d 1389056 dod/dlls/yapb.dll
-file 8d0bb75af020226c83e6fcdf34e7af4da42b03f26cd2dd5b3d6db7aea9d720d1 16402 dod/dodops_icon.tga
-file 41cad911ca7b2c1ae238528a19523bc60cc44f48ba717704f175d29a34e0b60c 3842937 dod/extras.pk3
-file 7e353cd4f530fe453896ad8814a4521dc2ccd258c26a0fd8d13dc1fa2293361f 22999 dod/resource/dodops_french.txt
+file da8d3a87626bd7c54ba21c395f7e2921ec56898db2a9d628281ee6dc66a03283 16402 dod/dodops_icon.tga
+file 461eddfea98a55bc9b50b169014519f2751f7b8c3d3c851dcf7041c8d42fe291 3842937 dod/extras.pk3
+file eb54717f2dfdd0a0d5060128585d8bbbbcffcf56d70157c95160e9bc9ed7ce9b 23458 dod/resource/dodops_french.txt
 file b8dc29572b4f9a0cc5f251d2b99a753895d888140ccc6105841dc928c902b30a 747520 filesystem_stdio.dll
-file 1e69ec2f836d6bf4a4cf606106f036664e31f121285d381ac4671a857f4963fd 655360 menu.dll
-file 30acb6bee55524ec100d52a050bc5f6355ffdcdfa46e58466a180d735e2f0479 1102336 ref_gl.dll
+file abf198e63d116e65bcfa817f2b7a5d8999920df2df81ceb2d773136128468fae 656384 menu.dll
+file 779da722ff9e2e20ff33ee1fea9770d6d19622895e09886542522b0463beffbb 1102336 ref_gl.dll
 file a3041a485f12db2fdd5f25b10a19c09f2b08c9caa046c8c22737e084723c4277 253952 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ab4691529010b971aefefb5d4040e943f96992c964948002b9935858d241186 1700703 valve/extras.pk3
 file 40f04d48344ed91f8a4d2e57f1b82ee80f3c69f22fa944c9869184e50db29766 980480 vgui.dll
-file bf89a7d9a5708aceb413c6c0ca9860f04700710532d7afb1387cac228ede23e3 3990016 xash.dll
-file fc0e582c3664951456115088df035d2e3ad33b541f65f21f381265034c68cbd3 533504 xash3d.exe
+file 7de3f4716484adf8944f1894a6e55769de58a5df8a789e3e6c940cc553dae032 3990016 xash.dll
+file af438df2e8d71059100517ba5ae7edf16f565c1f9899e6882f347b8ee3871148 570368 xash3d.exe
+note # 0.1.5
+note Icon: A new icon for the game and the launcher, half star and half cross with a thin amber edge.
+note Main menu: Quick play is gone, the server browser is now the big button.
+note VAC servers: Before you join one from the server browser, a window explains that you play at your own risk. Tick a box to not see it again.
+note Mouse: The mouse comes back to the game when the welcome window closes.
+note Crashes: The game no longer closes with a "Mem_FindPool" error at the end of a map.
+note View distance: Walls and players are drawn further away, and far textures are sharper.
 note # 0.1.4
 note Scope: The sway of the sniper rifles is the same at any framerate, it went further to the right at high FPS. Same for the view when you crawl.
 note Mouse: The cursor is back in the welcome, team and class menus.
@@ -46,6 +53,13 @@ note First version: Day of Defeat on a recent engine, with a new menu in English
 note HUD: The original one, or a custom one with your own color and opacity.
 note Crosshair: Size, gap, color, and a code to share it.
 note Bots: On the maps of the game, with their number and level in Create server.
+notefr # 0.1.5
+notefr Icône : Une nouvelle icône pour le jeu et le lanceur, une demi-étoile et une demi-croix avec un fin liseré ambre.
+notefr Menu principal : La partie rapide est retirée, le navigateur de serveurs devient le gros bouton.
+notefr Serveurs VAC : Avant d'en rejoindre un depuis le navigateur, une fenêtre explique que vous jouez à vos propres risques. Cochez une case pour ne plus la voir.
+notefr Souris : La souris revient au jeu quand la fenêtre d'accueil se ferme.
+notefr Plantages : Le jeu ne se ferme plus avec une erreur « Mem_FindPool » à la fin d'une carte.
+notefr Distance d'affichage : Les murs et les joueurs s'affichent plus loin, et les textures lointaines sont plus nettes.
 notefr # 0.1.4
 notefr Lunette : Le balancement des fusils de sniper est le même à tous les FPS, il partait plus loin à droite à haut FPS. Pareil pour la vue quand vous rampez.
 notefr Souris : Le curseur est de retour dans les menus d'accueil, d'équipe et de classe.

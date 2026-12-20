@@ -20,6 +20,7 @@ The launcher updates itself and the game every time it starts. If a file is miss
 
 ## What it brings
 
+- **High FPS without broken physics**: play at 240, 360 FPS or more. Movement always runs as it did at 100 FPS in the original game, so speed, jumps and friction stay the same at any framerate.
 - A new menu in English and French: server browser with filters and Steam favorites, searchable settings, first launch tour.
 - HUD: the original one, untouched, or a custom one with your own color and opacity, and an editor over the real game.
 - Crosshair with size, gap, color, outline and a code to share it; weapon position and field of view; FPS and ping panel.

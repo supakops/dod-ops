@@ -2930,6 +2930,125 @@ index 0e66acb..2e481bf 100644
  
  	gEngfuncs.pfnDrawSetTextColor( r, g, b );
  	gEngfuncs.pfnDrawConsoleString( x, y, msg );
+diff --git a/cl_dll/input.cpp b/cl_dll/input.cpp
+index 5d170b3..c596540 100644
+--- a/cl_dll/input.cpp
++++ b/cl_dll/input.cpp
+@@ -1148,7 +1148,10 @@ void CL_AdjustAngles( float frametime, float *viewangles )
+ 	{
+ 		viewangles[YAW] -= speed * cl_yawspeed->value * CL_KeyState( &in_right );
+ 		viewangles[YAW] += speed * cl_yawspeed->value * CL_KeyState( &in_left );
+-		viewangles[YAW] = anglemod( viewangles[YAW] );
++		// anglemod rounds down to 1/65536 of a turn every frame: the more frames, the more the view turned to the right
++		viewangles[YAW] = fmodf( viewangles[YAW], 360.0f );
++		if( viewangles[YAW] < 0.0f )
++			viewangles[YAW] += 360.0f;
+ 	}
+ 
+ 	if( in_klook.state & 1 )
+@@ -1181,6 +1184,8 @@ void CL_AdjustAngles( float frametime, float *viewangles )
+ 	if( DoDAreWeAlive() && !( gHUD.m_iHideHUDDisplay & ( HIDEHUD_WEAPONS | HIDEHUD_ALL ) ) && !g_iUser2 )
+ 	{
+ 		float flYawRecoil, flPitchRecoil;
++		// the original moves 0.1 degree every frame, the speed is the one of 100 FPS
++		float flSwayStep = 0.1f * frametime * 100.0f;
+ 
+ 		if( DoDAreWeMoving() && g_iUser3 > 0 && g_iVuser1x != SANDBAG_DEPLOYED )
+ 		{
+@@ -1189,53 +1194,53 @@ void CL_AdjustAngles( float frametime, float *viewangles )
+ 			{
+ 				flProneViewM = 0;
+ 
+-				viewangles[YAW] -= 0.1f;
+-				flProneView -= 0.1f;
++				viewangles[YAW] -= flSwayStep;
++				flProneView -= flSwayStep;
+ 			}
+ 			else if( flProneView > -2.5f )
+ 			{
+ 				if( !flProneViewM )
+ 				{
+-					viewangles[YAW] -= 0.1f;
+-					flProneView -= 0.1f;
++					viewangles[YAW] -= flSwayStep;
++					flProneView -= flSwayStep;
+ 				}
+ 				else
+ 				{
+-					viewangles[YAW] += 0.1f;
+-					flProneView += 0.1f;
++					viewangles[YAW] += flSwayStep;
++					flProneView += flSwayStep;
+ 				}
+ 			}
+ 			else
+ 			{
+ 				flProneViewM = 1;
+ 
+-				viewangles[YAW] += 0.1f;
+-				flProneView += 0.1f;
++				viewangles[YAW] += flSwayStep;
++				flProneView += flSwayStep;
+ 			}
+ 		}
+ 		else if( flProneView != 0.0f && g_iUser3 > 0 && g_iVuser1x != SANDBAG_DEPLOYED )
+ 		{
+ 			// the sway settles
+-			if( flProneView < 0.0f && flProneView > -0.1f )
++			if( flProneView < 0.0f && flProneView > -flSwayStep )
+ 			{
+ 				flProneView = 0.0f;
+ 			}
+ 			else if( flProneView > 0.0f )
+ 			{
+-				if( flProneView < 0.1f )
++				if( flProneView < flSwayStep )
+ 				{
+ 					flProneView = 0.0f;
+ 				}
+ 				else
+ 				{
+-					viewangles[YAW] -= 0.1f;
+-					flProneView -= 0.1f;
++					viewangles[YAW] -= flSwayStep;
++					flProneView -= flSwayStep;
+ 				}
+ 			}
+ 			else if( flProneView < 0.0f )
+ 			{
+-				viewangles[YAW] += 0.1f;
+-				flProneView += 0.1f;
++				viewangles[YAW] += flSwayStep;
++				flProneView += flSwayStep;
+ 			}
+ 		}
+ 
+@@ -1246,9 +1251,8 @@ void CL_AdjustAngles( float frametime, float *viewangles )
+ 		{
+ 			float t = gEngfuncs.GetClientTime();
+ 			float scale;
+-			float x, y;
++			float y;
+ 
+-			x = (float)( cos( t ) * frametime );
+ 			y = (float)( cos( t + t ) * ( frametime + frametime ) );
+ 
+ 			if( in_duck.state & 1 )
+@@ -1264,7 +1268,13 @@ void CL_AdjustAngles( float frametime, float *viewangles )
+ 			}
+ 
+ 			viewangles[PITCH] += y * scale;
+-			viewangles[YAW] += scale * x;
++
++			// The reference is the original at 100 FPS, where anglemod rounded the yaw down every frame: the same speed
++			// is kept, spread over the time and not over the frames.
++			const float flAngleStep = 360.0f / 65536.0f;
++			float flYaw100 = (float)cos( t ) * 0.01f * scale;
++
++			viewangles[YAW] += floorf( flYaw100 / flAngleStep ) * flAngleStep * frametime * 100.0f;
+ 		}
+ 
+ 		gHUD.PopRecoil( frametime, flPitchRecoil, flYawRecoil );
 diff --git a/cl_dll/message.cpp b/cl_dll/message.cpp
 index 62d8177..2407aa1 100644
 --- a/cl_dll/message.cpp

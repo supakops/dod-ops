@@ -18,6 +18,23 @@ index c26a6ea..28e8e95 100644
  	pGrenade->pev->dmgtime = gpGlobals->time + time;
  	pGrenade->SetThink( &CGrenade::TumbleThink );
  	pGrenade->pev->nextthink = gpGlobals->time + 0.1;
+diff --git a/dlls/player.cpp b/dlls/player.cpp
+index 4b08d5d..a52c033 100644
+--- a/dlls/player.cpp
++++ b/dlls/player.cpp
+@@ -4511,10 +4511,10 @@ void CBasePlayer::VoiceCom( int command )
+ 	if( m_flNextVoice > gpGlobals->time )
+ 		return;
+ 	CDoDTeamPlay *pRules = ( CDoDTeamPlay * ) g_pGameRules;
+-	if( pev->team == TEAM_ALLIES && pRules->IsAlliesBrit() )
++	if( pev->team == TEAM_ALLIES )
+ 	{
+ 		unsigned short evt = pRules->usVoice();
+-		PLAYBACK_EVENT_FULL( 0, ENT( pev ), evt, 0.0f, g_vecZero, g_vecZero, 0.0f, 0.0f, command, 1, 0, 0 );
++		PLAYBACK_EVENT_FULL( 0, ENT( pev ), evt, 0.0f, g_vecZero, g_vecZero, 0.0f, 0.0f, command, pRules->IsAlliesBrit() ? 1 : 0, 0, 0 );
+ 	}
+ 	else
+ 	{
 diff --git a/dlls/wpn_shared/handgrenade_ex.cpp b/dlls/wpn_shared/handgrenade_ex.cpp
 index b925583..9bdf059 100644
 --- a/dlls/wpn_shared/handgrenade_ex.cpp

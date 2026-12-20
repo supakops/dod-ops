@@ -2492,7 +2492,7 @@ index 82f733b..cd61067 100644
  		// to enable text input
  		if( !gameui.use_extended_api )
 diff --git a/engine/client/input/input.c b/engine/client/input/input.c
-index 712a86e..38ff050 100644
+index 712a86e..0af672d 100644
 --- a/engine/client/input/input.c
 +++ b/engine/client/input/input.c
 @@ -228,6 +228,27 @@ void IN_SetRelativeMouseMode( qboolean set )
@@ -2533,7 +2533,7 @@ index 712a86e..38ff050 100644
 +	if( cls.key_dest == key_game && cls.state == ca_active && host.status == HOST_FRAME
 +		&& !m_ignore.value && !Touch_WantVisibleCursor( ))
 +	{
-+		if( host.mouse_visible )
++		if( host.mouse_visible && !VGui_WantCursor( ))
 +		{
 +			if( m_grab_debug.value )
 +				Con_Printf( "%s: cursor shown in game, hiding it\n", __func__ );
@@ -2721,10 +2721,14 @@ index e74a4d2..c12ac7e 100644
  	}
  	else if( cls.key_dest == key_console )
 diff --git a/engine/client/vgui/vgui_draw.c b/engine/client/vgui/vgui_draw.c
-index e57f561..35b3ffe 100644
+index e57f561..cc666a1 100644
 --- a/engine/client/vgui/vgui_draw.c
 +++ b/engine/client/vgui/vgui_draw.c
-@@ -38,6 +38,7 @@ typedef struct vgui_static_s
+@@ -35,9 +35,11 @@ typedef struct vgui_static_s
+ {
+ 	qboolean initialized;
+ 	VGUI_DefaultCursor cursor;
++	VGUI_DefaultCursor wanted; // DoD:OPS: the last one asked by the windows of the client
  	vgui_support_interface_t dllFuncs;
  	legacy_vguiapi_t legacy; // only used with legacy API, support library keeps the pointer to it
  	qboolean from_client; // vgui_support API is provided by the client library
@@ -2732,7 +2736,15 @@ index e57f561..35b3ffe 100644
  
  	vgui_reusable_texture_t *textures;
  	int texture_id;
-@@ -469,11 +470,19 @@ qboolean VGui_LoadProgs( HINSTANCE hInstance )
+@@ -275,6 +277,7 @@ static void GAME_EXPORT VGUI_GetMousePos( int *_x, int *_y )
+ 
+ static void GAME_EXPORT VGUI_CursorSelect( VGUI_DefaultCursor cursor )
+ {
++	vgui.wanted = cursor;
+ 	if( vgui.cursor != cursor )
+ 		Platform_SetCursorType( cursor );
+ }
+@@ -469,11 +472,19 @@ qboolean VGui_LoadProgs( HINSTANCE hInstance )
  		return false;
  	}
  
@@ -2752,7 +2764,7 @@ index e57f561..35b3ffe 100644
  /*
  ================
  VGui_Startup
-@@ -487,6 +496,8 @@ void VGui_Startup( HINSTANCE clientInstance, int width, int height )
+@@ -487,6 +498,8 @@ void VGui_Startup( HINSTANCE clientInstance, int width, int height )
  	if( !vgui.initialized )
  		return;
  
@@ -2761,7 +2773,7 @@ index e57f561..35b3ffe 100644
  	height = Q_max( 480, height );
  
  	if( width <= 640 ) width = 640;
-@@ -527,6 +538,7 @@ void VGui_Shutdown( void )
+@@ -527,6 +540,7 @@ void VGui_Shutdown( void )
  	memset( &vgui.dllFuncs, 0, sizeof( vgui.dllFuncs ));
  	memset( &vgui.legacy, 0, sizeof( vgui.legacy ));
  	vgui.hInstance = NULL;
@@ -2769,7 +2781,7 @@ index e57f561..35b3ffe 100644
  	vgui.from_client = false;
  }
  
-@@ -724,6 +736,8 @@ void VGui_MouseMove( int x, int y )
+@@ -724,6 +738,8 @@ void VGui_MouseMove( int x, int y )
  
  void VGui_Paint( void )
  {
@@ -2778,6 +2790,31 @@ index e57f561..35b3ffe 100644
  	if( vgui.dllFuncs.Paint )
  		vgui.dllFuncs.Paint();
  
+@@ -731,6 +747,12 @@ void VGui_Paint( void )
+ 	VGUI_SetPaintOffset( 0, 0 );
+ }
+ 
++// DoD:OPS: a window of the client (motd, team, class...) asked for the cursor
++qboolean VGui_WantCursor( void )
++{
++	return vgui.initialized && vgui.wanted != dc_none && vgui.wanted != dc_user;
++}
++
+ void VGui_UpdateInternalCursorState( VGUI_DefaultCursor cursorType )
+ {
+ 	vgui.cursor = cursorType;
+diff --git a/engine/client/vgui/vgui_draw.h b/engine/client/vgui/vgui_draw.h
+index 48b470c..d8662d6 100644
+--- a/engine/client/vgui/vgui_draw.h
++++ b/engine/client/vgui/vgui_draw.h
+@@ -33,6 +33,7 @@ qboolean VGui_IsActive( void );
+ qboolean VGui_IsProvidedByClientDll( void );
+ void *VGui_GetPanel( void );
+ void VGui_ReportTextInput( const char *text );
++qboolean VGui_WantCursor( void );
+ void VGui_UpdateInternalCursorState( VGUI_DefaultCursor cursorType );
+ 
+ #endif // VGUI_DRAW_H
 diff --git a/engine/client/vid_common.c b/engine/client/vid_common.c
 index aea8bb4..740a3d0 100644
 --- a/engine/client/vid_common.c
@@ -3747,6 +3784,23 @@ index 37e79df..b082a3d 100644
  static enginefuncs_t gEngfuncs =
  {
  	pfnPrecacheModel,
+diff --git a/engine/server/sv_init.c b/engine/server/sv_init.c
+index 3df187a..b1afb0f 100644
+--- a/engine/server/sv_init.c
++++ b/engine/server/sv_init.c
+@@ -831,6 +831,12 @@ static void SV_SetupClients( void )
+ 
+ 	svs.clients = Z_Realloc( svs.clients, sizeof( sv_client_t ) * svs.maxclients );
+ 	svs.num_client_entities = svs.maxclients * SV_UPDATE_BACKUP * NUM_PACKET_ENTITIES;
++
++	// DoD:OPS: 32 slots asked for 170 Mb in one piece, the 32-bit game often has no such hole in its memory.
++	// The buffer is circular and shared: a frame that was overwritten is sent again without delta compression.
++	if( !Host_IsDedicated( ))
++		svs.num_client_entities = Q_min( svs.num_client_entities, 8 * MULTIPLAYER_BACKUP * NUM_PACKET_ENTITIES );
++
+ 	svs.packet_entities = Z_Realloc( svs.packet_entities, sizeof( entity_state_t ) * svs.num_client_entities );
+ 	Con_Reportf( "%s alloced by server packet entities\n", Q_memprint( sizeof( entity_state_t ) * svs.num_client_entities ));
+ 
 diff --git a/engine/server/sv_main.c b/engine/server/sv_main.c
 index 985e438..c353e16 100644
 --- a/engine/server/sv_main.c
@@ -5565,16 +5619,20 @@ z8Nj%RFyJIG0APD6F|3#gq#yaY<cDQuN1zi>2hdr5s%<f*i*Zz6jNN)*T$a#x$?xfx
 JVbmCJ{XeJM`_2FW
 
 diff --git a/game_launch/wscript b/game_launch/wscript
-index 2e2fff6..bef76e2 100644
+index 2e2fff6..986a2f9 100644
 --- a/game_launch/wscript
 +++ b/game_launch/wscript
-@@ -30,6 +30,10 @@ def build(bld):
+@@ -30,6 +30,14 @@ def build(bld):
  	if bld.env.DEST_OS == 'linux':
  		bld.env.LDFLAGS += ['-Wl,--no-as-needed', '-lm']
  
 +	# CS:OPS: GUI subsystem with MinGW, so no console window opens next to the game
 +	if bld.env.DEST_OS == 'win32' and bld.env.COMPILER_CC != 'msvc':
 +		bld.env.LINKFLAGS_cxxprogram = list(bld.env.LINKFLAGS_cxxprogram or []) + ['-mwindows']
++
++	# DoD:OPS: 4 Gb of addresses instead of 2 for the 32-bit game on a 64-bit Windows
++	if bld.env.DEST_OS == 'win32' and bld.env.COMPILER_CC == 'msvc':
++		bld.env.LINKFLAGS_cxxprogram = list(bld.env.LINKFLAGS_cxxprogram or []) + ['/LARGEADDRESSAWARE']
 +
  	bld.program(source = source,
  		target   = 'xash3d', # hl.exe

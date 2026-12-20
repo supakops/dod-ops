@@ -18,6 +18,7 @@ Le lanceur se met à jour, et met le jeu à jour, à chaque démarrage. Si un fi
 
 ## Ce que ça apporte
 
+- **Des FPS élevés sans casser la physique** : jouez à 240, 360 FPS ou plus. Les déplacements sont toujours calculés comme à 100 FPS dans le jeu d'origine : vitesse, sauts et friction restent les mêmes à tous les FPS.
 - Un nouveau menu en français et en anglais : navigateur de serveurs avec filtres et favoris Steam, recherche dans les paramètres, visite au premier lancement.
 - HUD : celui d'origine, inchangé, ou un HUD personnalisé avec votre couleur et votre opacité, et un éditeur par-dessus le vrai jeu.
 - Viseur avec taille, écart, couleur, contour et un code pour le partager ; position de l'arme et champ de vision ; panneau FPS et ping.
@@ -26,4 +27,4 @@ Le lanceur se met à jour, et met le jeu à jour, à chaque démarrage. Si un fi
 
 Les matchs classés ne sont pas encore disponibles.
 
-Code source, licences et crédits : voir le [README en anglais](../README.md#source-code-and-credits).
+Code source, licences et crédits : voir le [README en anglais](../README.md#credits).

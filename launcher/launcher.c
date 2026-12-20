@@ -59,7 +59,7 @@
 #define MANIFEST_HEADER "dodops-manifest 1"
 #define STEAM_APPID L"30"
 
-#define LAUNCHER_VERSION L"0.1.0"
+#define LAUNCHER_VERSION L"0.1.1"
 #define DISCORD_URL L"https://discord.gg/crHBr2Bgfw"
 #define DEFAULT_UPDATE_URL L"https://raw.githubusercontent.com/supakops/dod-ops/main/release/manifest.txt"
 #define MAX_FILES 2048
@@ -1177,6 +1177,39 @@ static int InstallBlob( const buf_t *b, const char *sha, long long size, const w
 static int g_updateWarn; /* the update step left a message worth keeping */
 static wchar_t g_fetchErr[256]; /* why the manifest could not be read */
 
+/*
+GitHub serves an old copy of a branch for about 5 minutes after a push. The address of a commit
+is always exact: ".../<owner>/<repo>/main/..." becomes ".../<owner>/<repo>/<commit>/...".
+If GitHub does not give the commit (60 questions an hour for an address), the branch is used.
+*/
+static void PinUpdateUrl( wchar_t *url, int len )
+{
+	static const wchar_t raw[] = L"https://raw.githubusercontent.com/";
+	const wchar_t *repo = url + wcslen( raw ), *rest;
+	wchar_t api[512], pinned[2048], err[256] = L"";
+	buf_t b = { 0 };
+	char *sha;
+
+	if( wcsncmp( url, raw, wcslen( raw )) || !( rest = wcsstr( repo, L"/main/" )) || rest - repo > 200 )
+		return;
+	swprintf( api, 512, L"https://api.github.com/repos/%.*ls/git/ref/heads/main", (int)( rest - repo ), repo );
+	if( FetchHttpOnce( api, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, &b, NULL, NULL, err, 256 )
+		&& BufAppend( &b, "", 1 ) && ( sha = strstr( (char *)b.data, "\"sha\":\"" )))
+	{
+		sha += 7;
+		if( strspn( sha, "0123456789abcdef" ) == 40 && sha[40] == '"' )
+		{
+			sha[40] = 0;
+			swprintf( pinned, 2048, L"%ls%.*ls/%hs/%ls", raw, (int)( rest - repo ), repo, sha, rest + 6 );
+			wcsncpy( url, pinned, len - 1 );
+			url[len - 1] = 0;
+		}
+	}
+	else
+		LogLine( L"commit not known, the branch is used: %ls", err );
+	BufFree( &b );
+}
+
 /* 1: up to date or updated, 0: error (status set), 2: the launcher restarts */
 static int UpdateFromManifest( void )
 {
@@ -1193,6 +1226,7 @@ static int UpdateFromManifest( void )
 		return 1;
 	}
 	SetStatus( ST_BUSY, -1, L"Checking for updates...", NULL );
+	PinUpdateUrl( src, 2048 );
 	LogLine( L"manifest: %ls", src );
 	if( !Fetch( src, &b, NULL, NULL, err, 256 ) || !ParseManifest( (char *)b.data ))
 	{

@@ -953,10 +953,10 @@ index 6760f6a..d6b4daf 100644
  {
 diff --git a/lang/dodops_french.txt b/lang/dodops_french.txt
 new file mode 100644
-index 0000000..8b9f6f2
+index 0000000..c02d5c0
 --- /dev/null
 +++ b/lang/dodops_french.txt
-@@ -0,0 +1,560 @@
+@@ -0,0 +1,562 @@
 +"lang"
 +{
 +"Language" "French"
@@ -1515,6 +1515,8 @@ index 0000000..8b9f6f2
 +"Join anyway"	"Rejoindre quand même"
 +"This server is protected by VAC (Valve Anti-Cheat). DoD:OPS is not a Valve client: you join it at your own risk, your Steam account included."	"Ce serveur est protégé par VAC (Valve Anti-Cheat). DoD:OPS n'est pas un client de Valve : vous le rejoignez à vos propres risques, y compris pour votre compte Steam."
 +"Find a game and join it"	"Trouver une partie et la rejoindre"
++"Widescreen FOV"	"FOV écran large"
++"Light gamma"	"Gamma des lumières"
 +}
 +}
 diff --git a/menus/AdvancedControls.cpp b/menus/AdvancedControls.cpp
@@ -14211,10 +14213,10 @@ index 1f6f6db..0000000
 -
 -ADD_MENU( menu_touchoptions, CMenuTouchOptions, UI_TouchOptions_Menu );
 diff --git a/menus/Video.cpp b/menus/Video.cpp
-index c8713a1..fb550ad 100644
+index c8713a1..b34276e 100644
 --- a/menus/Video.cpp
 +++ b/menus/Video.cpp
-@@ -19,35 +19,194 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,35 +19,199 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -14291,7 +14293,8 @@ index c8713a1..fb550ad 100644
 +}
 +
 +void CMenuVideo::Revert()
-+{
+ {
+-	if( !menu_video->WasInit() )
 +	if( !confirming )
 +		return;
 +	confirming = false;
@@ -14304,7 +14307,8 @@ index c8713a1..fb550ad 100644
 +void CMenuVideo::Draw()
 +{
 +	if( confirming )
-+	{
+ 	{
+-		menu_video->banner.SetPicture( ART_BANNER );
 +		const int left = ( deadline - uiStatic.realTime ) / 1000 + 1;
 +		if( left <= 0 )
 +		{
@@ -14321,10 +14325,13 @@ index c8713a1..fb550ad 100644
 +	CMenuSettingsPage::Draw();
 +}
 +
-+
+ 
+-		menu_video->AddItem( menu_video->banner );
+-		menu_video->AddButton( L( "Video options" ), L( "Set video options such as screen size, gamma and image quality." ), PC_VID_OPT, UI_VidOptions_Menu, QMF_NOTIFY );
+-		menu_video->AddButton( L( "Video modes" ), L( "Set video modes and configure 3D accelerators." ), PC_VID_MODES, UI_VidModes_Menu, QMF_NOTIFY );
+-		menu_video->AddButton( L( "Done" ), L( "Go back to the previous menu." ), PC_DONE, VoidCb( &CMenuFramework::Hide ), QMF_NOTIFY );
 +void CMenuVideo::_Init()
- {
--	if( !menu_video->WasInit() )
++{
 +	typedef CMenuSettingsList L;
 +	CMenuSettingsList::Row *r;
 +
@@ -14356,13 +14363,15 @@ index c8713a1..fb550ad 100644
 +	r = list.AddChoice( "Resolution", "vid_mode", 0 );
 +	r->set = SetVidMode;
 +	for( int i = 0; ; i++ )
- 	{
--		menu_video->banner.SetPicture( ART_BANNER );
++	{
 +		const char *mode = EngFuncs::GetModeString( i );
 +		if( !mode )
 +			break;
 +		L::AddOption( r, mode, i );
 +	}
++
++	// DoD:OPS: 1 = the 90 of 4:3 widened for the screen (106 in 16:9), 0 = 90 like the old screens
++	list.AddToggle( "Widescreen FOV", "r_adjust_fov", true );
 +
 +	list.AddToggle( "Vertical sync", "gl_vsync", false );
 +
@@ -14383,6 +14392,8 @@ index c8713a1..fb550ad 100644
 +
 +	list.AddSlider( "Gamma", "gamma", 1.8f, 3.0f, 0.05f, 2, 2.5f );
 +	list.AddSlider( "Brightness", "brightness", 0.0f, 3.0f, 0.1f, 1, 0.0f );
++	// DoD:OPS: lights up the dark areas of the maps (competitive 1.81, middle 2, original 2.5)
++	list.AddSlider( "Light gamma", "lightgamma", 1.8f, 3.0f, 0.01f, 2, 2.5f );
 +
 +	r = list.AddChoice( "Anti-aliasing (MSAA)", "gl_msaa_samples", 0 );
 +	r->restart = true;
@@ -14390,11 +14401,7 @@ index c8713a1..fb550ad 100644
 +	L::AddOption( r, "2x", 2 );
 +	L::AddOption( r, "4x", 4 );
 +	L::AddOption( r, "8x", 8 );
- 
--		menu_video->AddItem( menu_video->banner );
--		menu_video->AddButton( L( "Video options" ), L( "Set video options such as screen size, gamma and image quality." ), PC_VID_OPT, UI_VidOptions_Menu, QMF_NOTIFY );
--		menu_video->AddButton( L( "Video modes" ), L( "Set video modes and configure 3D accelerators." ), PC_VID_MODES, UI_VidModes_Menu, QMF_NOTIFY );
--		menu_video->AddButton( L( "Done" ), L( "Go back to the previous menu." ), PC_DONE, VoidCb( &CMenuFramework::Hide ), QMF_NOTIFY );
++
 +	r = list.AddChoice( "Anisotropic filtering", "gl_anisotropy", 1 );
 +	L::AddOption( r, "Off", 1 );
 +	L::AddOption( r, "2x", 2 );

@@ -556,5 +556,7 @@
 "Join anyway"	"Rejoindre quand même"
 "This server is protected by VAC (Valve Anti-Cheat). DoD:OPS is not a Valve client: you join it at your own risk, your Steam account included."	"Ce serveur est protégé par VAC (Valve Anti-Cheat). DoD:OPS n'est pas un client de Valve : vous le rejoignez à vos propres risques, y compris pour votre compte Steam."
 "Find a game and join it"	"Trouver une partie et la rejoindre"
+"Widescreen FOV"	"FOV écran large"
+"Light gamma"	"Gamma des lumières"
 }
 }

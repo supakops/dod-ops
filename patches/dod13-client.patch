@@ -43,6 +43,20 @@ index 318e8e8..1d7eba5 100644
  	vgui/dod_localize.cpp
  	vgui/dodviewport.cpp
  	vgui/dodviewport_interface.cpp
+diff --git a/cl_dll/GameStudioModelRenderer.cpp b/cl_dll/GameStudioModelRenderer.cpp
+index e4a53cd..909ccfd 100644
+--- a/cl_dll/GameStudioModelRenderer.cpp
++++ b/cl_dll/GameStudioModelRenderer.cpp
+@@ -1479,7 +1479,8 @@ void CGameStudioModelRenderer::StudioClientEvents( void )
+ 	pevent = (mstudioevent_t *)( (byte *)m_pStudioHeader + pseqdesc->eventindex );
+ 
+ 	f = StudioEstimateFrame( pseqdesc );
+-	flStart = f - m_pCurrentEntity->curstate.framerate * gHUD.m_flTimeDelta * pseqdesc->fps;
++	// from the frame that was drawn before: the time of the HUD is one frame late, an event could be missed or fired twice
++	flStart = f - m_pCurrentEntity->curstate.framerate * (float)( m_clTime - m_clOldTime ) * pseqdesc->fps;
+ 
+ 	// the sequence has just started
+ 	if( m_pCurrentEntity->latched.sequencetime == m_pCurrentEntity->curstate.animtime )
 diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
 index 556f793..9f95313 100644
 --- a/cl_dll/ammo.cpp
@@ -122,6 +136,26 @@ index 556f793..9f95313 100644
  				SPR_Set( currentGun->EmptySprite, 255, 255, 255 );
  				SPR_DrawHoles( 0, x, y - clipHeight + gHUD.m_iFontHeight, currentGun->EmptyArea );
  
+diff --git a/cl_dll/cl_util.h b/cl_dll/cl_util.h
+index 68ef15f..1e098ea 100644
+--- a/cl_dll/cl_util.h
++++ b/cl_dll/cl_util.h
+@@ -21,6 +21,15 @@
+ #include "exportdef.h"
+ #include "cvardef.h"
+ 
++// DoD:OPS: how many frames of a game at 100 fps the time is worth. The effects that the original changes by a fixed step every
++// frame use it, they look the same at any frame rate. A pause or a map change does not make a big step
++inline float FramesAt100( float frametime )
++{
++	float frames = frametime * 100.0f;
++
++	return frames < 0.0f ? 0.0f : ( frames > 25.0f ? 25.0f : frames );
++}
++
+ #if !defined(TRUE)
+ #define TRUE 1
+ #define FALSE 0
 diff --git a/cl_dll/com_weapons.cpp b/cl_dll/com_weapons.cpp
 index 1813bd2..e4e810d 100644
 --- a/cl_dll/com_weapons.cpp
@@ -138,7 +172,7 @@ index 1813bd2..e4e810d 100644
  }
  
 diff --git a/cl_dll/death.cpp b/cl_dll/death.cpp
-index 989f081..2d67ec9 100644
+index 989f081..13b9284 100644
 --- a/cl_dll/death.cpp
 +++ b/cl_dll/death.cpp
 @@ -19,6 +19,7 @@
@@ -327,6 +361,17 @@ index 989f081..2d67ec9 100644
  	return 1;
  }
  
+@@ -240,6 +359,10 @@ int CHudDeathNotice::MsgFunc_DeathMsg( const char *pszName, int iSize, void *pbu
+ 	int victim = READ_BYTE();
+ 	int weapon = READ_BYTE();
+ 
++	// the slot 0 has no name, it is used for a killer that is not a player
++	if( killer < 0 || killer > MAX_PLAYERS )
++		killer = 0;
++
+ 	char killedwith[32];
+ 
+ 	if( (unsigned int)( weapon - 1 ) <= 42 )
 diff --git a/cl_dll/dod/dod_weapons.cpp b/cl_dll/dod/dod_weapons.cpp
 index e71cea8..4e9c8bd 100644
 --- a/cl_dll/dod/dod_weapons.cpp
@@ -565,6 +610,105 @@ index e71cea8..4e9c8bd 100644
  	// Wipe it so we can't use it after this frame
  	g_finalstate = NULL;
  }
+diff --git a/cl_dll/dod_camera.cpp b/cl_dll/dod_camera.cpp
+index 671b69c..c8078f9 100644
+--- a/cl_dll/dod_camera.cpp
++++ b/cl_dll/dod_camera.cpp
+@@ -128,11 +128,11 @@ static void Parse_dod_camera( dod_bspparse_ent *pEnt )
+ 
+ 		if( !stricmp( key, "target" ) )
+ 		{
+-			strcpy( pCamera->target, value );
++			strlcpy( pCamera->target, value, sizeof( pCamera->target ) );
+ 		}
+ 		else if( !stricmp( key, "targetname" ) )
+ 		{
+-			strcpy( pCamera->targetname, value );
++			strlcpy( pCamera->targetname, value, sizeof( pCamera->targetname ) );
+ 		}
+ 		else if( !stricmp( key, "cam_overlay" ) )
+ 		{
+@@ -176,11 +176,11 @@ static void Parse_path_corner( dod_bspparse_ent *pEnt )
+ 
+ 		if( !stricmp( key, "target" ) )
+ 		{
+-			strcpy( pCamera->target, value );
++			strlcpy( pCamera->target, value, sizeof( pCamera->target ) );
+ 		}
+ 		else if( !stricmp( key, "targetname" ) )
+ 		{
+-			strcpy( pCamera->targetname, value );
++			strlcpy( pCamera->targetname, value, sizeof( pCamera->targetname ) );
+ 		}
+ 		else if( !stricmp( key, "cam_overlay" ) )
+ 		{
+@@ -584,7 +584,7 @@ static char *ParseSingleEnt( char *buffer, dod_bspparse_ent *pEnt, int *error )
+ 			return buffer;
+ 		}
+ 
+-		strcpy( key, token );
++		strlcpy( key, token, sizeof( key ) );
+ 
+ 		// remove trailing spaces
+ 		n = strlen( key );
+@@ -611,12 +611,12 @@ static void DoD_SetKVPair( dod_bspparse_ent *pEnt, const char *key, const char *
+ {
+ 	if( !strcmp( key, "classname" ) )
+ 	{
+-		strcpy( pEnt->classname, value );
++		strlcpy( pEnt->classname, value, sizeof( pEnt->classname ) );
+ 	}
+ 	else if( pEnt->numpairs <= 127 )
+ 	{
+-		strncpy( pEnt->kvPairs[pEnt->numpairs].szKeyName, key, sizeof( pEnt->kvPairs[0].szKeyName ) );
+-		strncpy( pEnt->kvPairs[pEnt->numpairs].szValue, value, sizeof( pEnt->kvPairs[0].szValue ) );
++		strlcpy( pEnt->kvPairs[pEnt->numpairs].szKeyName, key, sizeof( pEnt->kvPairs[0].szKeyName ) );
++		strlcpy( pEnt->kvPairs[pEnt->numpairs].szValue, value, sizeof( pEnt->kvPairs[0].szValue ) );
+ 		pEnt->numpairs++;
+ 	}
+ }
+diff --git a/cl_dll/dod_common.cpp b/cl_dll/dod_common.cpp
+index 874e107..4b756d0 100644
+--- a/cl_dll/dod_common.cpp
++++ b/cl_dll/dod_common.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "hud.h"
+ #include "cl_util.h"
++#include "ref_params.h"
+ #include "parsemsg.h"
+ #include "in_defs.h"
+ #include "event_api.h"
+@@ -232,6 +233,7 @@ float DoDGunGoOnOffScreen( float v_modeloffscreen, ref_params_s *pparams )
+ 	bool bMoving;
+ 	bool bOffscreen;
+ 	float offscreen;
++	float frames = FramesAt100( pparams->frametime );
+ 	int fov;
+ 
+ 	weaponId = gHUD.GetCurrentWeaponId();
+@@ -266,8 +268,8 @@ float DoDGunGoOnOffScreen( float v_modeloffscreen, ref_params_s *pparams )
+ 
+ 			if( v_modeloffscreen <= 0.0f )
+ 				offscreen = v_modeloffscreen;
+-			else if( v_modeloffscreen >= 3.0f )
+-				offscreen = v_modeloffscreen - 3.0f;
++			else if( v_modeloffscreen >= 3.0f * frames )
++				offscreen = v_modeloffscreen - 3.0f * frames;
+ 
+ 			g_ihidexhair = 0;
+ 		}
+@@ -283,8 +285,8 @@ float DoDGunGoOnOffScreen( float v_modeloffscreen, ref_params_s *pparams )
+ 
+ 		if( !gHUD.IsInMGDeploy() )
+ 		{
+-			if( (int)offscreen <= 54 )
+-				offscreen += 1.0f;
++			if( offscreen < 55.0f )
++				offscreen = Q_min( offscreen + frames, 55.0f );
+ 
+ 			g_ihidexhair = 1;
+ 		}
 diff --git a/cl_dll/dod_crosshair.cpp b/cl_dll/dod_crosshair.cpp
 index 469c461..905949d 100644
 --- a/cl_dll/dod_crosshair.cpp
@@ -623,7 +767,7 @@ index 469c461..905949d 100644
  {
  	int width = GetCrossHairWidth();
 diff --git a/cl_dll/dod_icons.cpp b/cl_dll/dod_icons.cpp
-index ed9dc66..3642a47 100644
+index ed9dc66..ddd1afd 100644
 --- a/cl_dll/dod_icons.cpp
 +++ b/cl_dll/dod_icons.cpp
 @@ -20,6 +20,7 @@
@@ -634,6 +778,15 @@ index ed9dc66..3642a47 100644
  #include "cl_util.h"
  #include "parsemsg.h"
  #include "in_defs.h"
+@@ -225,7 +226,7 @@ int CHudDodIcons::MsgFunc_ClientAreas( const char *pszName, int iSize, void *pbu
+ 	int area_index = READ_BYTE();
+ 	int status = READ_BYTE();
+ 
+-	if( area_index > 128 )
++	if( area_index < 0 || area_index >= 128 )
+ 		return 1;
+ 
+ 	if( status > 253 )
 @@ -298,7 +299,11 @@ int CHudDodIcons::Draw( float flTime )
  
  	y = MainHUDArea->top + ScreenHeight - MainHUDArea->bottom;
@@ -824,7 +977,7 @@ index e0cd88b..238e8f1 100644
  	}
  }
 diff --git a/cl_dll/dod_objectives.cpp b/cl_dll/dod_objectives.cpp
-index 8c04697..5e72072 100644
+index 8c04697..b9925c6 100644
 --- a/cl_dll/dod_objectives.cpp
 +++ b/cl_dll/dod_objectives.cpp
 @@ -22,6 +22,7 @@
@@ -835,7 +988,96 @@ index 8c04697..5e72072 100644
  #include "cl_util.h"
  #include "parsemsg.h"
  #include "triangleapi.h"
-@@ -549,6 +550,206 @@ extern int g_iDeadFlag;
+@@ -318,7 +319,7 @@ int CObjectiveIcons::MsgFunc_InitObj( const char *pszName, int iSize, void *pbuf
+ 		{
+ 			int id = READ_BYTE();
+ 
+-			if( id <= NUM_CAP_ICONS - 1 )
++			if( id >= 0 && id <= NUM_CAP_ICONS - 1 && IsPointInRange( point ) )
+ 			{
+ 				s_iIconID[point][j] = id;
+ 
+@@ -333,8 +334,15 @@ int CObjectiveIcons::MsgFunc_InitObj( const char *pszName, int iSize, void *pbuf
+ 			}
+ 		}
+ 
+-		m_eControlPoints[point].m_rOrigin.x = READ_COORD();
+-		m_eControlPoints[point].m_rOrigin.y = READ_COORD();
++		float x = READ_COORD();
++		float y = READ_COORD();
++
++		// the point comes from the server
++		if( !IsPointInRange( point ) )
++			continue;
++
++		m_eControlPoints[point].m_rOrigin.x = x;
++		m_eControlPoints[point].m_rOrigin.y = y;
+ 		m_eControlPoints[point].m_rOrigin.z = 1.0f;
+ 
+ 		m_eControlPoints[point].entindex = entindex;
+@@ -406,8 +414,15 @@ int CObjectiveIcons::MsgFunc_ProgUpdate( const char *pszName, int iSize, void *p
+ 	point = READ_BYTE();
+ 	time = READ_COORD();
+ 
+-	// rescale the progress to the new total time
+-	m_eControlPoints[point].animtime = m_eControlPoints[point].animtime / m_eControlPoints[point].totaltime * time;
++	if( !IsPointInRange( point ) )
++		return 1;
++
++	// rescale the progress to the new total time, there is none when the capture has not started
++	if( m_eControlPoints[point].totaltime > 0.0f )
++		m_eControlPoints[point].animtime = m_eControlPoints[point].animtime / m_eControlPoints[point].totaltime * time;
++	else
++		m_eControlPoints[point].animtime = 0.0f;
++
+ 	m_eControlPoints[point].totaltime = time;
+ 
+ 	return 1;
+@@ -483,6 +498,9 @@ void CObjectiveIcons::ClearAllCapPoints( void )
+ 
+ void CObjectiveIcons::ChangeCapPoint( int point, int newowner, int timedCap )
+ {
++	if( !IsPointInRange( point ) )
++		return;
++
+ 	m_eControlPoints[point].valid = true;
+ 
+ 	if( timedCap > 0 && m_eControlPoints[point].owner < 0 )
+@@ -502,12 +520,13 @@ void CObjectiveIcons::ChangeCapPoint( int point, int newowner, int timedCap )
+ 
+ void CObjectiveIcons::SetVisible( int point, int visible )
+ {
+-	m_eControlPoints[point].visible = visible;
++	if( IsPointInRange( point ) )
++		m_eControlPoints[point].visible = visible;
+ }
+ 
+ void CObjectiveIcons::StartCapProgress( int point, int newOwner, float time )
+ {
+-	if( m_eControlPoints[point].valid )
++	if( IsPointValid( point ) )
+ 	{
+ 		m_eControlPoints[point].animtime = 0.0f;
+ 		m_eControlPoints[point].nextOwner = newOwner;
+@@ -517,7 +536,7 @@ void CObjectiveIcons::StartCapProgress( int point, int newOwner, float time )
+ 
+ void CObjectiveIcons::CancelCapProgress( int point, int owner )
+ {
+-	if( m_eControlPoints[point].valid )
++	if( IsPointValid( point ) )
+ 	{
+ 		m_eControlPoints[point].nextOwner = -1;
+ 		m_eControlPoints[point].animtime = 0.0f;
+@@ -528,7 +547,7 @@ void CObjectiveIcons::CancelCapProgress( int point, int owner )
+ 
+ void CObjectiveIcons::SetNumPlayersInArea( int point, int team, int num, int required )
+ {
+-	if( m_eControlPoints[point].valid )
++	if( IsPointValid( point ) )
+ 	{
+ 		m_eControlPoints[point].occupyingteam = team;
+ 		m_eControlPoints[point].numplayers = num;
+@@ -549,6 +568,206 @@ extern int g_iDeadFlag;
  
  int i_iObjBottomY;
  
@@ -1042,7 +1284,7 @@ index 8c04697..5e72072 100644
  int CObjectiveIcons::Draw( float flTime )
  {
  	bool displayHide;
-@@ -564,7 +765,18 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -564,7 +783,18 @@ int CObjectiveIcons::Draw( float flTime )
  	if( g_iUser1 )
  		displayHide = gHUD.m_Spectator.m_pip->value != 0.0f;
  
@@ -1062,7 +1304,7 @@ index 8c04697..5e72072 100644
  
  	if( m_bWarmupMode )
  	{
-@@ -593,9 +805,6 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -593,9 +823,6 @@ int CObjectiveIcons::Draw( float flTime )
  			y = 2;
  		}
  
@@ -1072,7 +1314,7 @@ index 8c04697..5e72072 100644
  		minutes = (int)m_fTimerSeconds / 60;
  		seconds = (int)m_fTimerSeconds % 60;
  
-@@ -606,12 +815,31 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -606,12 +833,31 @@ int CObjectiveIcons::Draw( float flTime )
  		if( seconds < 0 )
  			seconds = 0;
  
@@ -1092,8 +1334,7 @@ index 8c04697..5e72072 100644
 +			CSafeAnchor anchor( gHUD.GetObjectivesAnchor() );
 +
 +			y += iMoveY;
- 
--		x = 82;
++
 +			gEngfuncs.pfnSPR_Set( TimerHUD, 255, 255, 255 );
 +			gEngfuncs.pfnSPR_DrawHoles( 0, iMoveX, y, TimerHUDArea );
 +
@@ -1101,7 +1342,8 @@ index 8c04697..5e72072 100644
 +			DrawDigit( minutes % 10, iMoveX + 24, y + 6 );
 +			DrawDigit( seconds / 10, iMoveX + 44, y + 6 );
 +			DrawDigit( seconds % 10, iMoveX + 58, y + 6 );
-+
+ 
+-		x = 82;
 +			HudPart( HUDPART_OBJTIMER, iMoveX, y, TimerHUDArea->right - TimerHUDArea->left, TimerHUDArea->bottom - TimerHUDArea->top );
 +
 +			x = 82 + iMoveX;
@@ -1109,7 +1351,7 @@ index 8c04697..5e72072 100644
  	}
  
  	// the objective icons
-@@ -637,11 +865,23 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -637,11 +883,23 @@ int CObjectiveIcons::Draw( float flTime )
  			y = YRES( 2 );
  		}
  
@@ -1135,7 +1377,7 @@ index 8c04697..5e72072 100644
  
  		for( int i = 0; i < 12; i++ )
  		{
-@@ -690,6 +930,19 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -690,6 +948,19 @@ int CObjectiveIcons::Draw( float flTime )
  				}
  			}
  
@@ -1155,7 +1397,7 @@ index 8c04697..5e72072 100644
  			x0 = x;
  
  			// the point is changing its owner, slide the new icon in
-@@ -747,6 +1000,9 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -747,6 +1018,9 @@ int CObjectiveIcons::Draw( float flTime )
  
  			x += iconW;
  		}
@@ -1165,7 +1407,7 @@ index 8c04697..5e72072 100644
  	}
  
  	// the reinforcement timer
-@@ -775,10 +1031,17 @@ int CObjectiveIcons::Draw( float flTime )
+@@ -775,10 +1049,17 @@ int CObjectiveIcons::Draw( float flTime )
  				minutes = 99;
  		}
  
@@ -1187,7 +1429,7 @@ index 8c04697..5e72072 100644
  	}
  
  	return 1;
-@@ -847,7 +1110,23 @@ void CObjectiveIcons::CalcIconLocations( void )
+@@ -847,7 +1128,23 @@ void CObjectiveIcons::CalcIconLocations( void )
  	}
  }
  
@@ -1211,7 +1453,7 @@ index 8c04697..5e72072 100644
  {
  	int height;
  
-@@ -865,7 +1144,7 @@ extern "C" void DLLEXPORT HUD_ChatInputPosition( int *x, int *y )
+@@ -865,7 +1162,7 @@ extern "C" void DLLEXPORT HUD_ChatInputPosition( int *x, int *y )
  		return;
  	}
  
@@ -1220,8 +1462,89 @@ index 8c04697..5e72072 100644
  	{
  		*y = YRES( 54 );
  		return;
+diff --git a/cl_dll/entity.cpp b/cl_dll/entity.cpp
+index 496a691..5839f1a 100644
+--- a/cl_dll/entity.cpp
++++ b/cl_dll/entity.cpp
+@@ -1130,8 +1130,8 @@ void DLLEXPORT HUD_TempEntUpdate (
+ 				s = sin( pTemp->entity.baseline.origin[2] + fastFreq );
+ 				c = cos( pTemp->entity.baseline.origin[2] + fastFreq );*/
+ 
+-				pTemp->entity.origin[0] += pTemp->entity.baseline.origin[0] * (float)frametime + 8 * sin( client_time * 20 + (size_t)pTemp );
+-				pTemp->entity.origin[1] += pTemp->entity.baseline.origin[1] * (float)frametime + 4 * sin( client_time * 30 + (size_t)pTemp );
++				pTemp->entity.origin[0] += pTemp->entity.baseline.origin[0] * (float)frametime + 8 * sin( client_time * 20 + (size_t)pTemp ) * FramesAt100( frametime );
++				pTemp->entity.origin[1] += pTemp->entity.baseline.origin[1] * (float)frametime + 4 * sin( client_time * 30 + (size_t)pTemp ) * FramesAt100( frametime );
+ 				pTemp->entity.origin[2] += pTemp->entity.baseline.origin[2] * (float)frametime;
+ 			}
+ 			else 
+diff --git a/cl_dll/ev_dod.cpp b/cl_dll/ev_dod.cpp
+index c0aee2c..1cff75f 100644
+--- a/cl_dll/ev_dod.cpp
++++ b/cl_dll/ev_dod.cpp
+@@ -2879,13 +2879,17 @@ void EV_DirtTrailCallback( tempent_s *ent, float frametime, float currenttime )
+ {
+ 	if( currenttime >= ent->entity.baseline.fuser2 )
+ 	{
+-		ent->entity.baseline.fuser2 = gEngfuncs.GetClientTime();
++		// a puff every 0.01 s, as at 100 fps: the original makes one every frame. Under 100 fps one puff stands for several
++		int iSteps = 1 + (int)( ( currenttime - ent->entity.baseline.fuser2 ) * 100.0f );
++
++		ent->entity.baseline.fuser2 += iSteps * 0.01f;
++		iSteps = Q_min( iSteps, 25 );
+ 
+ 		model_s *pSprite = (model_s *)gEngfuncs.GetSpritePointer( gEngfuncs.pfnSPR_Load( "sprites/effects/adrian/bazooka_smoke.spr" ) );
+ 		vec3_t vOrigin = Vector( ent->entity.origin );
+ 		float flScale = ent->entity.baseline.fuser1;
+ 
+-		ent->entity.baseline.fuser1 -= 7.0f;
++		ent->entity.baseline.fuser1 -= 7.0f * iSteps;
+ 
+ 		if( ent->entity.baseline.fuser1 < 10.0f )
+ 			ent->entity.baseline.fuser1 = 10.0f;
+@@ -2895,7 +2899,7 @@ void EV_DirtTrailCallback( tempent_s *ent, float frametime, float currenttime )
+ 		vOrigin.z += gEngfuncs.pfnRandomFloat( -10.0f, 10.0f );
+ 
+ 		vec3_t vVelocity = Vector( ent->entity.baseline.origin[0], ent->entity.baseline.origin[1], ent->entity.baseline.origin[2] );
+-		float flSpeed = vVelocity.Length() * 0.9f;
++		float flSpeed = vVelocity.Length() * pow( 0.9f, (float)iSteps );
+ 
+ 		vVelocity = vVelocity.Normalize() * flSpeed;
+ 
+@@ -3216,6 +3220,12 @@ extern char *s_BRITVoiceFiles[];
+ extern char *s_GERVoiceFiles[];
+ extern char *s_VoiceCommands[][4];
+ 
++// the player and the voice come from the server: the lists of the voices have 28 lines (the 29th is chosen by the client)
++static bool IsVoiceValid( int idx, int voicenum )
++{
++	return idx >= 1 && idx <= MAX_PLAYERS && voicenum >= 0 && voicenum < 28;
++}
++
+ void EV_USVoice( event_args_t *args )
+ {
+ 	int idx = args->entindex;
+@@ -3223,6 +3233,9 @@ void EV_USVoice( event_args_t *args )
+ 	int voicenum = args->iparam1;
+ 	int i_isBrit = args->iparam2;
+ 
++	if( !IsVoiceValid( idx, voicenum ) )
++		return;
++
+ 	if( !GetClientVoiceMgr() || !GetClientVoiceMgr()->IsPlayerBlocked( idx ) )
+ 	{
+ 		if( i_isBrit )
+@@ -3269,6 +3282,9 @@ void EV_GERVoice( event_args_t *args )
+ 	vec3_t origin = Vector( args->origin );
+ 	int voicenum = args->iparam1;
+ 
++	if( !IsVoiceValid( idx, voicenum ) )
++		return;
++
+ 	if( !GetClientVoiceMgr() || !GetClientVoiceMgr()->IsPlayerBlocked( idx ) )
+ 	{
+ 		// the allies are the british, there is another voice for the "spotted" call
 diff --git a/cl_dll/hud.cpp b/cl_dll/hud.cpp
-index 62b1e55..deb2a90 100644
+index 62b1e55..7f5ec91 100644
 --- a/cl_dll/hud.cpp
 +++ b/cl_dll/hud.cpp
 @@ -20,6 +20,7 @@
@@ -1256,7 +1579,17 @@ index 62b1e55..deb2a90 100644
  	m_pSpriteList = NULL;
  
  	// Clear any old HUD list
-@@ -1216,23 +1227,37 @@ char *CHud::GetTeamName( int team )
+@@ -953,6 +964,9 @@ int CHud::MsgFunc_HLTV( const char *pszName, int iSize, void *pbuf )
+ 		return 1;
+ 	}
+ 
++	if( player < 0 || player > MAX_PLAYERS )
++		return 1;
++
+ 	if( data & 0x80 )
+ 	{
+ 		data &= 0x7F;
+@@ -1216,23 +1230,37 @@ char *CHud::GetTeamName( int team )
  	return m_szTeamNames[3];
  }
  
@@ -1301,7 +1634,7 @@ index 62b1e55..deb2a90 100644
  	if( IEngineStudio.IsHardware() && m_iFOV == 90 )
  		return (int)_cl_minimap->value;
  
-@@ -1264,10 +1289,71 @@ void CHud::InitMapBounds( void )
+@@ -1264,10 +1292,71 @@ void CHud::InitMapBounds( void )
  
  	m_iSmallMapWidth = (int)( ScreenWidth * 0.24 );
  	m_iSmallMapHeight = (int)( ScreenHeight * 0.24 );
@@ -1374,7 +1707,7 @@ index 62b1e55..deb2a90 100644
  void CHud::GetMapBounds( int &x, int &y, int &w, int &h )
  {
  	// the screen of the HUD changes without VidInit: hud_scale takes effect at once, and the bounds made for the old size would be in
-@@ -1286,20 +1372,7 @@ void CHud::GetMapBounds( int &x, int &y, int &w, int &h )
+@@ -1286,20 +1375,7 @@ void CHud::GetMapBounds( int &x, int &y, int &w, int &h )
  	}
  	else if( state == 2 )
  	{
@@ -1396,7 +1729,7 @@ index 62b1e55..deb2a90 100644
  	}
  	else
  	{
-@@ -1326,7 +1399,7 @@ void CHud::GetMapViewBounds( int &x, int &y, int &w, int &h )
+@@ -1326,7 +1402,7 @@ void CHud::GetMapViewBounds( int &x, int &y, int &w, int &h )
  
  	// the big map is in the middle of the screen
  	if( GetMinimapState() == 2 )
@@ -1406,7 +1739,7 @@ index 62b1e55..deb2a90 100644
  	x += dx;
  	y += dy;
 diff --git a/cl_dll/hud.h b/cl_dll/hud.h
-index 86ae004..2774b15 100644
+index 86ae004..4a3d9bd 100644
 --- a/cl_dll/hud.h
 +++ b/cl_dll/hud.h
 @@ -136,6 +136,7 @@ public:
@@ -1417,9 +1750,13 @@ index 86ae004..2774b15 100644
  	int DrawWList( float flTime );
  	CHudMsgFunc( CurWeapon );
  	CHudMsgFunc( WeaponList );
-@@ -498,6 +499,13 @@ public:
+@@ -496,8 +497,16 @@ public:
+ 	int GetWaveStatus( void ) { return m_iWaveStatus; }
+ 	void CalcIconLocations( void );
  	void SetWarmupMode( bool bWarmup ) { m_bWarmupMode = bWarmup; }
- 	bool IsPointValid( int point ) { return m_eControlPoints[point].valid; }
+-	bool IsPointValid( int point ) { return m_eControlPoints[point].valid; }
++	static bool IsPointInRange( int point ) { return point >= 0 && point < MAX_CONTROL_POINTS; }
++	bool IsPointValid( int point ) { return IsPointInRange( point ) && m_eControlPoints[point].valid; }
  	void DrawDigit( int digit, int x, int y );
 +	void DrawSample( float flTime );
 +	int DrawCustomPlate( int x, int y );
@@ -1431,7 +1768,7 @@ index 86ae004..2774b15 100644
  
  	wrect_t m_iconarea;
  	HSPRITE TimerHUD;
-@@ -585,6 +593,7 @@ public:
+@@ -585,6 +594,7 @@ public:
  	void MessageAdd( const char *pName, float time, int hintMessage, unsigned int font );
  	void MessageAdd(client_textmessage_t * newMessage );
  	void MessageDrawScan( client_textmessage_t *pMessage, float time, unsigned int font );
@@ -1439,7 +1776,16 @@ index 86ae004..2774b15 100644
  	void MessageScanStart( void );
  	void MessageScanNextChar( unsigned int font );
  	void Reset( void );
-@@ -996,8 +1005,8 @@ public:
+@@ -971,7 +981,7 @@ public:
+ 	cvar_t	*m_pCvarDraw;
+ 
+ 	float						m_flMouseSensitivity;
+-	int		m_PlayerFOV[MAX_PLAYERS];
++	int		m_PlayerFOV[MAX_PLAYERS + 1];
+ 
+ 	bool m_bAllieParatrooper;
+ 	bool m_bAllieInfiniteLives;
+@@ -996,8 +1006,8 @@ public:
  
  	void VGUI2HudPrint( char *charMsg, int x, int y, float r, float g, float b );
  
@@ -1450,7 +1796,24 @@ index 86ae004..2774b15 100644
  
  private:
  	// the memory for these arrays are allocated in the first call to CHud::VidInit(), when the hud.txt and associated sprites are loaded.
-@@ -1098,6 +1107,12 @@ public:
+@@ -1014,6 +1024,16 @@ public:
+ 
+ 	wrect_t& GetSpriteRect( int index )
+ 	{
++		// DoD:OPS: some weapons (the primed grenades) have no sprite: their index is -1, and the memory
++		// before the array was read. It closed the game on some map changes.
++		static wrect_t rcEmpty;
++
++		if( index < 0 || index >= m_iSpriteCount )
++		{
++			memset( &rcEmpty, 0, sizeof( rcEmpty ) );
++			return rcEmpty;
++		}
++
+ 		return m_rgrcRects[index];
+ 	}
+ 
+@@ -1098,6 +1118,12 @@ public:
  
  	cvar_t *_cl_minimap;
  	cvar_t *_cl_minimapzoom;
@@ -1463,7 +1826,7 @@ index 86ae004..2774b15 100644
  	cvar_t *zoom_sensitivity_ratio;
  	cvar_t *hud_takesshots;
  	cvar_t *r_drawentities;
-@@ -1158,6 +1173,16 @@ public:
+@@ -1158,6 +1184,16 @@ public:
  	int GetSpectatorTopBarHeight( void );
  	void GetMapViewBounds( int &x, int &y, int &w, int &h );
  
@@ -1791,6 +2154,28 @@ index dd7d17a..27f50f3 100644
  // the insets of the edges, for the menus that are not drawn by the HUD
  void HUD_SafeAreaInsets( int &left, int &top, int &right, int &bottom );
  
+diff --git a/cl_dll/hud_spectator.cpp b/cl_dll/hud_spectator.cpp
+index db9ada2..86daf53 100644
+--- a/cl_dll/hud_spectator.cpp
++++ b/cl_dll/hud_spectator.cpp
+@@ -328,7 +328,7 @@ int UTIL_FindEntityInMap( const char *name, float *origin, float *angle )
+ 				return 0;
+ 			}
+ 
+-			strcpy( keyname, token );
++			strlcpy( keyname, token, sizeof( keyname ) );
+ 
+ 			// another hack to fix keynames with trailing spaces
+ 			n = strlen( keyname );
+@@ -1046,7 +1046,7 @@ bool CHudSpectator::ParseOverviewFile()
+ 				if( !stricmp( token, "image" ) )
+ 				{
+ 					pfile = gEngfuncs.COM_ParseFile( pfile, token );
+-					strcpy( m_OverviewData.layersImages[m_OverviewData.layers], token );
++					strlcpy( m_OverviewData.layersImages[m_OverviewData.layers], token, sizeof( m_OverviewData.layersImages[0] ) );
+ 				} 
+ 				else if ( !stricmp( token, "height" ) )
+ 				{
 diff --git a/cl_dll/hud_style.cpp b/cl_dll/hud_style.cpp
 new file mode 100644
 index 0000000..845834e
@@ -2930,6 +3315,87 @@ index 0e66acb..2e481bf 100644
  
  	gEngfuncs.pfnDrawSetTextColor( r, g, b );
  	gEngfuncs.pfnDrawConsoleString( x, y, msg );
+diff --git a/cl_dll/in_camera.cpp b/cl_dll/in_camera.cpp
+index 143b8c5..646e324 100644
+--- a/cl_dll/in_camera.cpp
++++ b/cl_dll/in_camera.cpp
+@@ -105,6 +105,9 @@ void CAM_EndDistance(void);
+ 
+ float MoveToward( float cur, float goal, float maxspeed )
+ {
++	// a quarter of the way every frame of a game at 100 fps
++	const float part = 1.0f - pow( 0.75f, FramesAt100( gHUD.m_flTimeDelta ) );
++
+ 	if( cur != goal )
+ 	{
+ 		if( fabs( cur - goal ) > 180.0f )
+@@ -118,14 +121,14 @@ float MoveToward( float cur, float goal, float maxspeed )
+ 		if( cur < goal )
+ 		{
+ 			if( cur < goal - 1.0f )
+-				cur += ( goal - cur ) * 0.25f;
++				cur += ( goal - cur ) * part;
+ 			else
+ 				cur = goal;
+ 		}
+ 		else
+ 		{
+ 			if( cur > goal + 1.0f )
+-				cur -= ( cur - goal ) * 0.25f;
++				cur -= ( cur - goal ) * part;
+ 			else
+ 				cur = goal;
+ 		}
+@@ -164,6 +167,7 @@ void DLLEXPORT CAM_Think( void )
+ 	float dist;
+ 	vec3_t camAngles;
+ 	float flSensitivity;
++	const float frames = FramesAt100( gHUD.m_flTimeDelta );
+ #if LATER
+ 	int i;
+ #endif
+@@ -281,18 +285,18 @@ void DLLEXPORT CAM_Think( void )
+ 
+ 	//Nathan code here
+ 	if( CL_KeyState( &cam_pitchup ) )
+-		camAngles[PITCH] += CAM_ANGLE_DELTA;
++		camAngles[PITCH] += CAM_ANGLE_DELTA * frames;
+ 	else if( CL_KeyState( &cam_pitchdown ) )
+-		camAngles[PITCH] -= CAM_ANGLE_DELTA;
++		camAngles[PITCH] -= CAM_ANGLE_DELTA * frames;
+ 
+ 	if( CL_KeyState( &cam_yawleft ) )
+-		camAngles[YAW] -= CAM_ANGLE_DELTA;
++		camAngles[YAW] -= CAM_ANGLE_DELTA * frames;
+ 	else if( CL_KeyState( &cam_yawright ) )
+-		camAngles[YAW] += CAM_ANGLE_DELTA;
++		camAngles[YAW] += CAM_ANGLE_DELTA * frames;
+ 
+ 	if( CL_KeyState( &cam_in ) )
+ 	{
+-		dist -= CAM_DIST_DELTA;
++		dist -= CAM_DIST_DELTA * frames;
+ 		if( dist < CAM_MIN_DIST )
+ 		{
+ 			// If we go back into first person, reset the angle
+@@ -302,7 +306,7 @@ void DLLEXPORT CAM_Think( void )
+ 		}
+ 	}
+ 	else if( CL_KeyState( &cam_out ) )
+-		dist += CAM_DIST_DELTA;
++		dist += CAM_DIST_DELTA * frames;
+ 
+ 	if( cam_distancemove )
+ 	{
+@@ -385,7 +389,7 @@ void DLLEXPORT CAM_Think( void )
+ 		if( fabs( camAngles[2] - cam_idealdist->value ) < 2.0f )
+ 			camAngles[2] = cam_idealdist->value;
+ 		else
+-			camAngles[2] += ( cam_idealdist->value - camAngles[2] ) * 0.25f;
++			camAngles[2] += ( cam_idealdist->value - camAngles[2] ) * ( 1.0f - pow( 0.75f, frames ) );
+ 	}
+ #if LATER
+ 	if( cam_contain->value )
 diff --git a/cl_dll/input.cpp b/cl_dll/input.cpp
 index 5d170b3..c596540 100644
 --- a/cl_dll/input.cpp
@@ -3446,6 +3912,131 @@ index 59eae12..a456cd1 100644
  		}
  	}
  }
+diff --git a/cl_dll/status_icons.cpp b/cl_dll/status_icons.cpp
+index 3b48916..3d7d951 100644
+--- a/cl_dll/status_icons.cpp
++++ b/cl_dll/status_icons.cpp
+@@ -139,7 +139,7 @@ void CHudStatusIcons::EnableIcon( const char *pszIconName, unsigned char red, un
+ 	m_IconList[i].r = red;
+ 	m_IconList[i].g = green;
+ 	m_IconList[i].b = blue;
+-	strcpy( m_IconList[i].szSpriteName, pszIconName );
++	strlcpy( m_IconList[i].szSpriteName, pszIconName, sizeof( m_IconList[i].szSpriteName ) );
+ 
+ 	// Hack: Play Timer sound when a grenade icon is played (in 0.8 seconds)
+ 	if( strstr(m_IconList[i].szSpriteName, "grenade") )
+diff --git a/cl_dll/tri.cpp b/cl_dll/tri.cpp
+index d2b8e11..234f8f4 100644
+--- a/cl_dll/tri.cpp
++++ b/cl_dll/tri.cpp
+@@ -27,6 +27,8 @@
+ #include "tri.h"
+ #include "ev_dod.h"
+ 
++extern float g_flOldTime;	// particleman: the time of the previous frame of the particles
++
+ extern engine_studio_api_t IEngineStudio;
+ 
+ // the sizes of the classes of the original (the memory blocks of the particleman are made for them), 32-bit only
+@@ -329,6 +331,7 @@ void CDoDParticle::Think( float flTime )
+ {
+ 	vec3_t right, forward, up;
+ 	vec3_t vViewAngles;
++	float frames = FramesAt100( flTime - g_flOldTime );
+ 
+ 	if( m_flBrightness >= 255.0f && m_flDieTime - flTime < 3.0f )
+ 	{
+@@ -340,7 +343,7 @@ void CDoDParticle::Think( float flTime )
+ 	if( m_flDieTime - flTime <= 5.0f )
+ 	{
+ 		if( m_flBrightness > 0.0f )
+-			m_flBrightness = m_flBrightness - ( flTime - m_flTimeCreated ) * 0.1f;
++			m_flBrightness = m_flBrightness - ( flTime - m_flTimeCreated ) * 0.1f * frames;
+ 
+ 		if( m_flBrightness < 0.0f )
+ 		{
+@@ -353,11 +356,11 @@ void CDoDParticle::Think( float flTime )
+ 		if( m_bInsideSmoke )
+ 		{
+ 			if( m_flBrightness < 255.0f && m_flFadeSpeed < -0.5f )
+-				m_flBrightness = m_flBrightness + 5.0f * ( flTime - m_flTimeCreated ) + 8.0f;
++				m_flBrightness = m_flBrightness + ( 5.0f * ( flTime - m_flTimeCreated ) + 8.0f ) * frames;
+ 		}
+ 		else if( m_flBrightness < 255.0f && m_flFadeSpeed < -0.5f )
+ 		{
+-			m_flBrightness = m_flBrightness + 5.0f * ( flTime - m_flTimeCreated ) + 10.0f;
++			m_flBrightness = m_flBrightness + ( 5.0f * ( flTime - m_flTimeCreated ) + 10.0f ) * frames;
+ 		}
+ 
+ 		if( m_flBrightness > 255.0f )
+@@ -366,7 +369,7 @@ void CDoDParticle::Think( float flTime )
+ 
+ 	if( ( m_iPFlags & PFLAG_DOD_SHRINK_DIE ) && m_flDieTime - flTime <= 3.0f )
+ 	{
+-		m_flSize -= 0.02f;
++		m_flSize -= 0.02f * frames;
+ 
+ 		if( m_flSize < 0.0f )
+ 		{
+@@ -678,16 +681,17 @@ void CreateDebrisWallPuff( Vector origin, Vector vVelocity, Vector vColor, int i
+ void CDoDRocketTrail::Think( float flTime )
+ {
+ 	vec3_t vTemp;
++	float frames = FramesAt100( flTime - g_flOldTime );
+ 
+ 	if( m_flBrightness > 0.0f )
+ 	{
+ 		if( m_bRocketTrail )
+ 		{
+-			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 0.2f, 0.4f ) * ( flTime - m_flTimeCreated );
++			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 0.2f, 0.4f ) * ( flTime - m_flTimeCreated ) * frames;
+ 
+-			m_vColor.x += 0.55f;
+-			m_vColor.y += 0.55f;
+-			m_vColor.z += 0.55f;
++			m_vColor.x += 0.55f * frames;
++			m_vColor.y += 0.55f * frames;
++			m_vColor.z += 0.55f * frames;
+ 
+ 			if( m_vColor.x < 0.0f )
+ 				m_vColor.x = 0.0f;
+@@ -700,7 +704,7 @@ void CDoDRocketTrail::Think( float flTime )
+ 		}
+ 		else
+ 		{
+-			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 1.5f, 2.0f ) * ( flTime - m_flTimeCreated );
++			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 1.5f, 2.0f ) * ( flTime - m_flTimeCreated ) * frames;
+ 		}
+ 	}
+ 
+@@ -752,13 +756,14 @@ CDoDRocketTrail *CDoDRocketTrail::Create( Vector org, Vector normal, model_s *sp
+ void CDoDDirtExploDust::Think( float flTime )
+ {
+ 	vec3_t vTemp;
++	float frames = FramesAt100( flTime - g_flOldTime );
+ 
+ 	if( m_flBrightness > 0.0f )
+ 	{
+ 		if( m_bFire )
+-			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 1.0f, 2.5f ) * ( flTime - m_flTimeCreated );
++			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 1.0f, 2.5f ) * ( flTime - m_flTimeCreated ) * frames;
+ 		else
+-			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 0.8f, 0.9f ) * ( flTime - m_flTimeCreated );
++			m_flBrightness = m_flBrightness - gEngfuncs.pfnRandomFloat( 0.8f, 0.9f ) * ( flTime - m_flTimeCreated ) * frames;
+ 	}
+ 
+ 	if( m_flBrightness < 0.0f )
+@@ -767,8 +772,8 @@ void CDoDDirtExploDust::Think( float flTime )
+ 		m_flDieTime = gEngfuncs.GetClientTime();
+ 	}
+ 
+-	// m_flActivateTime is the factor that slows down the dust, every frame
+-	m_vVelocity = m_vVelocity * m_flActivateTime;
++	// m_flActivateTime is the factor that slows down the dust, every frame of a game at 100 fps
++	m_vVelocity = m_vVelocity * pow( m_flActivateTime, frames );
+ 
+ 	CBaseDoDParticle::Think( flTime );
+ 
 diff --git a/cl_dll/vgui/dodclientscoreboard.cpp b/cl_dll/vgui/dodclientscoreboard.cpp
 index 8d7d3a4..cf7312e 100644
 --- a/cl_dll/vgui/dodclientscoreboard.cpp
@@ -4139,7 +4730,7 @@ index d4e4383..7be8dcb 100644
  				int fontRes = 640;
  				if ( m_xRes >= 1600 )
 diff --git a/cl_dll/vgui/vgui_TeamFortressViewport.cpp b/cl_dll/vgui/vgui_TeamFortressViewport.cpp
-index 80f5415..ed70ad6 100644
+index 80f5415..c77db6b 100644
 --- a/cl_dll/vgui/vgui_TeamFortressViewport.cpp
 +++ b/cl_dll/vgui/vgui_TeamFortressViewport.cpp
 @@ -1401,6 +1401,7 @@ void TeamFortressViewport::UpdateCursorState()
@@ -4166,6 +4757,17 @@ index 80f5415..ed70ad6 100644
  
  	// Don't reset mouse in demo playback
  	if( !gEngfuncs.pDemoAPI->IsPlayingback() )
+@@ -1599,6 +1602,10 @@ int TeamFortressViewport::MsgFunc_TeamNames( const char *pszName, int iSize, voi
+ 
+ 	m_iNumberOfTeams = READ_BYTE();
+ 
++	// the first name of the list is not used
++	if( m_iNumberOfTeams < 0 || m_iNumberOfTeams > (int)( sizeof( m_sTeamNames ) / sizeof( m_sTeamNames[0] ) ) - 1 )
++		m_iNumberOfTeams = sizeof( m_sTeamNames ) / sizeof( m_sTeamNames[0] ) - 1;
++
+ 	for( int i = 0; i < m_iNumberOfTeams; i++ )
+ 	{
+ 		int teamNum = i + 1;
 diff --git a/cl_dll/view.cpp b/cl_dll/view.cpp
 index 75bb8d1..3c3e9ab 100644
 --- a/cl_dll/view.cpp
@@ -4462,6 +5064,19 @@ index 0000000..766c426
 +
 +	s_bShoot = s_bReload = false;
 +}
+diff --git a/cl_dll/weather.cpp b/cl_dll/weather.cpp
+index 48808ce..eb4f750 100644
+--- a/cl_dll/weather.cpp
++++ b/cl_dll/weather.cpp
+@@ -131,7 +131,7 @@ void CDoDSnowFlake::Think( float time )
+ 
+ 		// the spiral snowflakes swing on the x axis, every one with an own phase
+ 		if( m_bSpiral )
+-			m_vOrigin.x = m_vVelocity.x * frametime + sin( 5.0f * time + (float)(int)(size_t)this ) * 2.0f + m_vOrigin.x;
++			m_vOrigin.x = m_vVelocity.x * frametime + sin( 5.0f * time + (float)(int)(size_t)this ) * 2.0f * FramesAt100( frametime ) + m_vOrigin.x;
+ 		else
+ 			m_vOrigin.x = m_vVelocity.x * frametime + m_vOrigin.x;
+ 
 diff --git a/cl_dll/xhair.cpp b/cl_dll/xhair.cpp
 new file mode 100644
 index 0000000..97401d7
@@ -4984,3 +5599,18 @@ index 0d154d3..4708173 100644
  }
  
  void CStickGrenadeEx::Holster( int skiplocal )
+diff --git a/particleman/pman_triangleeffect.cpp b/particleman/pman_triangleeffect.cpp
+index 37f4d50..1df1119 100644
+--- a/particleman/pman_triangleeffect.cpp
++++ b/particleman/pman_triangleeffect.cpp
+@@ -318,8 +318,8 @@ void CCoreTriangleEffect::CalculateVelocity( float time )
+ 
+ 		float fastFreq = ( float ) ( ( size_t ) this );
+ 
+-		m_vOrigin.x += sin( time * 5.0 + fastFreq ) * 2;
+-		m_vOrigin.y += sin( time * 7.5 + fastFreq );
++		m_vOrigin.x += sin( time * 5.0 + fastFreq ) * 2 * FramesAt100( frametime );
++		m_vOrigin.y += sin( time * 7.5 + fastFreq ) * FramesAt100( frametime );
+ 	}
+ 	else
+ 	{

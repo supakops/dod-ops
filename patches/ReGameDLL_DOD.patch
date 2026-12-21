@@ -1,7 +1,76 @@
+diff --git a/dlls/client.cpp b/dlls/client.cpp
+index cb4c5a4..bef9ed3 100644
+--- a/dlls/client.cpp
++++ b/dlls/client.cpp
+@@ -302,14 +302,16 @@ void Host_Say( edict_t *pEntity, int teamonly )
+ 	{
+ 		if( CMD_ARGC() >= 2 )
+ 		{
+-			sprintf( szTemp, "%s %s", ( char * ) pcmd, ( char * ) CMD_ARGS() );
++			snprintf( szTemp, sizeof( szTemp ), "%s %s", ( char * ) pcmd, ( char * ) CMD_ARGS() );
+ 		}
+ 		else
+ 		{
+ 			// Just a one word command, use the first word...sigh
+-			sprintf( szTemp, "%s", ( char * ) pcmd );
++			snprintf( szTemp, sizeof( szTemp ), "%s", ( char * ) pcmd );
+ 		}
+ 
++		szTemp[sizeof( szTemp ) - 1] = 0;
++
+ 		p = szTemp;
+ 	}
+ 
+diff --git a/dlls/dod_gamerules.cpp b/dlls/dod_gamerules.cpp
+index c4da95d..7b2986e 100644
+--- a/dlls/dod_gamerules.cpp
++++ b/dlls/dod_gamerules.cpp
+@@ -1675,15 +1675,17 @@ BOOL CDoDTeamPlay::ClientCommand( CBasePlayer *pPlayer, const char *pcmd )
+ 
+ 		if( pTarget )
+ 		{
+-			char text[201];
+-			char word[127];
++			// DoD:OPS: the words come from the player, the original copies them without a limit
++			char text[180];
++			size_t length;
+ 
+-			sprintf( text, "%c%s: ", 2, STRING( pTarget->pev->netname ) );
++			snprintf( text, sizeof( text ), "%c%s: ", 2, STRING( pTarget->pev->netname ) );
++			text[sizeof( text ) - 1] = 0;
+ 
+-			for( int i = 2; i != CMD_ARGC() + 1; i++ )
++			for( int i = 2; i < CMD_ARGC() && ( length = strlen( text ) ) < sizeof( text ) - 1; i++ )
+ 			{
+-				sprintf( word, "%s ", CMD_ARGV( i ) );
+-				strcat( text, word );
++				snprintf( text + length, sizeof( text ) - length, "%s ", CMD_ARGV( i ) );
++				text[sizeof( text ) - 1] = 0;
+ 			}
+ 
+ 			ClientPrint( pTarget->pev, HUD_PRINTTALK, text );
 diff --git a/dlls/ggrenade.cpp b/dlls/ggrenade.cpp
-index c26a6ea..28e8e95 100644
+index c26a6ea..da1ea79 100644
 --- a/dlls/ggrenade.cpp
 +++ b/dlls/ggrenade.cpp
+@@ -441,7 +441,7 @@ void CGrenade::BounceTouch( CBaseEntity *pOther )
+ 	if( pev->flags & FL_ONGROUND )
+ 	{
+ 		// add a bit of static friction
+-		pev->velocity = pev->velocity * 0.8;
++		pev->velocity = pev->velocity * pow( 0.8f, gpGlobals->frametime * 100.0f );	// DoD:OPS: 0.8 every frame at 100 fps
+ 
+ 		pev->sequence = RANDOM_LONG( 1, 1 );
+ 	}
+@@ -469,7 +469,7 @@ void CGrenade::SlideTouch( CBaseEntity *pOther )
+ 	if( pev->flags & FL_ONGROUND )
+ 	{
+ 		// add a bit of static friction
+-		pev->velocity = pev->velocity * 0.95;
++		pev->velocity = pev->velocity * pow( 0.95f, gpGlobals->frametime * 100.0f );
+ 
+ 		if( pev->velocity.x != 0 || pev->velocity.y != 0 )
+ 		{
 @@ -623,6 +623,7 @@ CGrenade *CGrenade::ShootTimed( entvars_t *pevOwner, Vector vecStart, Vector vec
  CGrenade *CGrenade::ShootPickup( entvars_t *pevOwner, Vector vecStart, Vector vecVelocity, float time, grenType value, float fDelay )
  {
@@ -35,6 +104,42 @@ index 4b08d5d..a52c033 100644
  	}
  	else
  	{
+diff --git a/dlls/triggers.cpp b/dlls/triggers.cpp
+index 71870f9..088ba20 100644
+--- a/dlls/triggers.cpp
++++ b/dlls/triggers.cpp
+@@ -3260,12 +3260,12 @@ void CTriggerCamera::FollowTarget()
+ 	if( dy > 180 )
+ 		dy = dy - 360;
+ 
+-	pev->avelocity.x = dx * 40 * gpGlobals->frametime;
+-	pev->avelocity.y = dy * 40 * gpGlobals->frametime;
++	pev->avelocity.x = dx * 0.4f;	// DoD:OPS: 40 * frametime at 100 fps
++	pev->avelocity.y = dy * 0.4f;	// DoD:OPS: 40 * frametime at 100 fps
+ 
+ 	if( !( FBitSet( pev->spawnflags, SF_CAMERA_PLAYER_TAKECONTROL ) ) )
+ 	{
+-		pev->velocity = pev->velocity * 0.8;
++		pev->velocity = pev->velocity * pow( 0.8f, gpGlobals->frametime * 100.0f );
+ 		if( pev->velocity.Length() < 10.0 )
+ 			pev->velocity = g_vecZero;
+ 	}
+@@ -5815,12 +5815,12 @@ void CDoDCamera::FollowTarget()
+ 			dy += 360.0;
+ 		if( dy > 180.0 )
+ 			dy -= 360.0;
+-		pev->avelocity.x = dx * 40.0 * gpGlobals->frametime;
+-		pev->avelocity.y = dy * 40.0 * gpGlobals->frametime;
++		pev->avelocity.x = dx * 0.4f;	// DoD:OPS: 40 * frametime at 100 fps
++		pev->avelocity.y = dy * 0.4f;	// DoD:OPS: 40 * frametime at 100 fps
+ 
+ 		if( !( pev->spawnflags & SF_DODCAMERA_NO_DAMPING ) )
+ 		{
+-			pev->velocity = pev->velocity * 0.8;
++			pev->velocity = pev->velocity * pow( 0.8f, gpGlobals->frametime * 100.0f );
+ 			if( pev->velocity.Length() < 10.0 )
+ 				pev->velocity = g_vecZero;
+ 		}
 diff --git a/dlls/wpn_shared/handgrenade_ex.cpp b/dlls/wpn_shared/handgrenade_ex.cpp
 index b925583..9bdf059 100644
 --- a/dlls/wpn_shared/handgrenade_ex.cpp

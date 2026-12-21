@@ -511,6 +511,47 @@ index 35c2939..6c50aab 100644
  
  			s += 2;
  			continue;
+diff --git a/engine/client/cl_frame.c b/engine/client/cl_frame.c
+index aace8cf..69cd413 100644
+--- a/engine/client/cl_frame.c
++++ b/engine/client/cl_frame.c
+@@ -118,6 +118,26 @@ static qboolean CL_CompareTimestamps( float t1, float t2 )
+ 	return (( iTime1 - iTime2 ) <= 1 );
+ }
+ 
++/*
++==================
++CL_NeedPosition
++
++DoD:OPS: a local game sends an update each frame. The history holds 62 positions: above 620 fps they
++covered less than the 0.1 s of ex_interp, and what was thrown or dropped was not drawn any more.
++Positions closer than 5 ms are not stored, so the history always covers 0.3 s.
++==================
++*/
++static qboolean CL_NeedPosition( cl_entity_t *ent )
++{
++	float diff = ent->curstate.animtime - ent->ph[ent->current_position & HISTORY_MASK].animtime;
++
++	// these ones restart the history from the last position: it must be the current one
++	if( FBitSet( ent->curstate.effects, EF_NOINTERP ) || CL_EntityTeleported( ent ))
++		return true;
++
++	return diff < 0.0f || diff >= 0.005f;
++}
++
+ /*
+ ==================
+ CL_EntityIgnoreLerp
+@@ -328,7 +348,8 @@ static void CL_ProcessEntityUpdate( cl_entity_t *ent )
+ 	if( !CL_CompareTimestamps( ent->curstate.animtime, ent->prevstate.animtime ) || CL_EntityIgnoreLerp( ent ))
+ 	{
+ 		CL_UpdateLatchedVars( ent );
+-		CL_UpdatePositions( ent );
++		if( CL_NeedPosition( ent ))
++			CL_UpdatePositions( ent );
+ 	}
+ 
+ 	// g-cont. it should be done for all the players?
 diff --git a/engine/client/cl_main.c b/engine/client/cl_main.c
 index 48a7c27..38ee0c7 100644
 --- a/engine/client/cl_main.c
@@ -1088,7 +1129,7 @@ index 7422042..da75861 100644
  	{
  		int levelshot = ref.dllFuncs.GL_LoadTexture( cl_levelshot_name.string, NULL, 0, TF_IMAGE );
 diff --git a/engine/client/cl_steam.c b/engine/client/cl_steam.c
-index 51b5def..fb838cc 100644
+index 51b5def..abf5623 100644
 --- a/engine/client/cl_steam.c
 +++ b/engine/client/cl_steam.c
 @@ -14,6 +14,7 @@ GNU General Public License for more details.
@@ -1129,7 +1170,7 @@ index 51b5def..fb838cc 100644
  
  typedef enum
  {
-@@ -210,6 +232,300 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
+@@ -210,6 +232,314 @@ static qboolean SteamBroker_SendFrame( const char *payload, size_t payload_size
  	return true;
  }
  
@@ -1221,6 +1262,18 @@ index 51b5def..fb838cc 100644
 +	SteamBroker_SendText( buf );
 +}
 +
++// DoD:OPS: a name that goes to the console can't hold another command
++static qboolean SteamBroker_IsMapName( const char *map )
++{
++	for( const char *p = map; *p; p++ )
++	{
++		if( !isalnum( (byte)*p ) && *p != '_' && *p != '-' )
++			return false;
++	}
++
++	return map[0] != 0;
++}
++
 +static void SteamBroker_MatchmakingStatus( const char *line )
 +{
 +	if( !Q_strncmp( line, "fav ", 4 ))
@@ -1230,7 +1283,7 @@ index 51b5def..fb838cc 100644
 +		// only real addresses: written as "<ip:port> gs" (format of favorite_servers.lst)
 +		if( NET_StringToAdr( line + 4, &adr ))
 +		{
-+			int n = Q_snprintf( entry, sizeof( entry ), "%s gs\n", line + 4 );
++			int n = Q_snprintf( entry, sizeof( entry ), "%s gs\n", NET_AdrToString( adr ));
 +			if( n > 0 && favs_len + n < sizeof( favs_buf ))
 +			{
 +				memcpy( favs_buf + favs_len, entry, n + 1 );
@@ -1284,10 +1337,12 @@ index 51b5def..fb838cc 100644
 +		if( mm_party_follow.value && !mm_inmatch.value && !Q_strncmp( mm_status.string, "idle", 4 ))
 +		{
 +			netadr_t adr;
-+			if( NET_StringToAdr( line + 7, &adr ) && !NET_CompareAdr( adr, cls.netchan.remote_address ))
++			// DoD:OPS: the text comes from the party leader. It must be an address, and only the address that was read
++			// from it goes to the console ("1.2.3.4:27015;quit" is read as an address too)
++			if(( line[7] == '[' || ( line[7] >= '0' && line[7] <= '9' )) && NET_StringToAdr( line + 7, &adr ) && !NET_CompareAdr( adr, cls.netchan.remote_address ))
 +			{
-+				Con_Printf( S_NOTE "Party: joining your party leader on %s\n", line + 7 );
-+				Cbuf_AddTextf( "connect %s\n", line + 7 );
++				Con_Printf( S_NOTE "Party: joining your party leader on %s\n", NET_AdrToString( adr ));
++				Cbuf_AddTextf( "connect %s\n", NET_AdrToString( adr ));
 +			}
 +		}
 +		return;
@@ -1343,7 +1398,7 @@ index 51b5def..fb838cc 100644
 +		int ping, is_me;
 +		char name[128] = "", map[64] = "";
 +
-+		if( sscanf( line + 6, "%llu %d %d %63s %127[^\n]", &host, &ping, &is_me, map, name ) >= 4 )
++		if( sscanf( line + 6, "%llu %d %d %63s %127[^\n]", &host, &ping, &is_me, map, name ) >= 4 && SteamBroker_IsMapName( map ))
 +		{
 +			Cvar_FullSet( mm_inmatch.name, "1", mm_inmatch.flags );
 +			Cvar_FullSet( mm_matchdone.name, "0", mm_matchdone.flags );
@@ -1430,7 +1485,7 @@ index 51b5def..fb838cc 100644
  static qboolean SteamBroker_ProcessFrame( void )
  {
  	if( broker.rx_buffer_pos < SBRK_FRAME_HEADER_SIZE + SBRK_FRAME_LENGTH_SIZE )
-@@ -236,6 +552,21 @@ static qboolean SteamBroker_ProcessFrame( void )
+@@ -236,6 +566,21 @@ static qboolean SteamBroker_ProcessFrame( void )
  	if( MSG_GetNumBytesLeft( &sb ) < payload_size )
  		return false; // need more data
  
@@ -1452,7 +1507,7 @@ index 51b5def..fb838cc 100644
  	char response_header[SBRK_RESPONSE_HEADER_SIZE];
  	if( MSG_ReadBytes( &sb, response_header, sizeof( response_header ), SBRK_RESPONSE_HEADER_SIZE ))
  	{
-@@ -331,6 +662,16 @@ static void SteamBroker_HandleDataRx( void )
+@@ -331,6 +676,16 @@ static void SteamBroker_HandleDataRx( void )
  	{
  		Con_Printf( S_NOTE "%s: connection closed by broker\n", __func__ );
  		SteamBroker_Disconnect( );
@@ -1469,7 +1524,7 @@ index 51b5def..fb838cc 100644
  		return;
  	}
  
-@@ -501,6 +842,118 @@ void SteamBroker_Frame( void )
+@@ -501,6 +856,118 @@ void SteamBroker_Frame( void )
  	if( Q_stricmp( cl_ticket_generator.string, "steam" ) != 0 )
  		return;
  
@@ -1528,7 +1583,7 @@ index 51b5def..fb838cc 100644
 +				struct tm *lt = localtime( &now );
 +				if( !lt || !strftime( stamp, sizeof( stamp ), "%Y%m%d_%H%M", lt ))
 +					Q_strncpy( stamp, "match", sizeof( stamp ));
-+				Cbuf_AddTextf( "record \"demos/ranked_%s_%s\"\n", stamp, clgame.mapname[0] ? clgame.mapname : "map" );
++				Cbuf_AddTextf( "record \"demos/ranked_%s_%s\"\n", stamp, SteamBroker_IsMapName( clgame.mapname ) ? clgame.mapname : "map" );
 +			}
 +			Cvar_FullSet( mm_status.name, "ingame", mm_status.flags );
 +			if( !mm_is_host )
@@ -1588,7 +1643,7 @@ index 51b5def..fb838cc 100644
  	// update state machine
  	switch( broker.state )
  	{
-@@ -519,8 +972,165 @@ void SteamBroker_Frame( void )
+@@ -519,8 +986,165 @@ void SteamBroker_Frame( void )
  	}
  }
  
@@ -6452,6 +6507,30 @@ index 2e2fff6..986a2f9 100644
  	bld.program(source = source,
  		target   = 'xash3d', # hl.exe
  		use      = 'sdk_includes DL USER32 SHELL32 werror yy_thunks',
+diff --git a/ref/gl/gl_context.c b/ref/gl/gl_context.c
+index e94ae60..3e523f1 100644
+--- a/ref/gl/gl_context.c
++++ b/ref/gl/gl_context.c
+@@ -387,10 +387,19 @@ static const char *R_GetConfigName( void )
+ 	return "opengl";
+ }
+ 
++extern decal_t gDecalPool[MAX_RENDER_DECALS];
++
+ static void R_NewMap( void )
+ {
+ 	tr.worldmodel = gp_cl->models[1];
+ 
++	// DoD:OPS: the polygons of the decals were never given back
++	for( int i = 0; i < MAX_RENDER_DECALS; i++ )
++	{
++		if( gDecalPool[i].polys )
++			Mem_Free( gDecalPool[i].polys );
++	}
++
+ 	R_ClearDecals(); // clear all level decals
+ 
+ 	R_StudioResetPlayerModels();
 diff --git a/ref/gl/gl_opengl.c b/ref/gl/gl_opengl.c
 index 9163182..5a344bd 100644
 --- a/ref/gl/gl_opengl.c
@@ -6479,10 +6558,20 @@ index 93b2f55..1133e57 100644
  }
  
 diff --git a/ref/gl/gl_studio.c b/ref/gl/gl_studio.c
-index 39873fb..424a3ed 100644
+index 39873fb..85bf7e4 100644
 --- a/ref/gl/gl_studio.c
 +++ b/ref/gl/gl_studio.c
-@@ -3287,6 +3287,16 @@ void R_DrawStudioModel( cl_entity_t *e )
+@@ -2468,7 +2468,8 @@ static void R_StudioClientEvents( void )
+ 		return;
+ 
+ 	float end = R_StudioEstimateFrame( e, pseqdesc, g_studio.time );
+-	float start = end - e->curstate.framerate * gp_host->frametime * pseqdesc->fps;
++	// DoD:OPS: g_studio.frametime is the time since the last drawn frame, host.frametime misses the corrections of the clock
++	float start = end - e->curstate.framerate * g_studio.frametime * pseqdesc->fps;
+ 	mstudioevent_t *pevent = (mstudioevent_t *)((byte *)m_pStudioHeader + pseqdesc->eventindex);
+ 
+ 	if( e->latched.sequencetime == e->curstate.animtime )
+@@ -3287,6 +3288,16 @@ void R_DrawStudioModel( cl_entity_t *e )
  R_RunViewmodelEvents
  =================
  */
@@ -6499,7 +6588,7 @@ index 39873fb..424a3ed 100644
  void R_RunViewmodelEvents( void )
  {
  	if( r_drawviewmodel->value == 0 )
-@@ -3296,7 +3306,7 @@ void R_RunViewmodelEvents( void )
+@@ -3296,7 +3307,7 @@ void R_RunViewmodelEvents( void )
  		return;
  
  	// ignore in thirdperson, camera view or client is died
@@ -6508,7 +6597,7 @@ index 39873fb..424a3ed 100644
  		return;
  
  	RI.currententity = tr.viewent;
-@@ -3322,6 +3332,7 @@ R_DrawViewModel
+@@ -3322,6 +3333,7 @@ R_DrawViewModel
  void R_DrawViewModel( void )
  {
  	cl_entity_t	*view = tr.viewent;
@@ -6516,7 +6605,7 @@ index 39873fb..424a3ed 100644
  
  	R_GatherPlayerLight( view );
  
-@@ -3332,7 +3343,7 @@ void R_DrawViewModel( void )
+@@ -3332,7 +3344,7 @@ void R_DrawViewModel( void )
  		return;
  
  	// ignore in thirdperson, camera view or client is died
@@ -6525,7 +6614,7 @@ index 39873fb..424a3ed 100644
  		return;
  
  	tr.blend = CL_FxBlend( view ) / 255.0f;
-@@ -3348,6 +3359,32 @@ void R_DrawViewModel( void )
+@@ -3348,6 +3360,32 @@ void R_DrawViewModel( void )
  	pglDepthRange( gldepthmin, gldepthmin + VIEWMODEL_DEPTH_RANGE * ( gldepthmax - gldepthmin ));
  	RI.currentmodel = RI.currententity->model;
  
@@ -6558,7 +6647,7 @@ index 39873fb..424a3ed 100644
  	switch( RI.currententity->model->type )
  	{
  	case mod_alias:
-@@ -3361,6 +3398,13 @@ void R_DrawViewModel( void )
+@@ -3361,6 +3399,13 @@ void R_DrawViewModel( void )
  
  	// restore depth range
  	pglDepthRange( gldepthmin, gldepthmax );

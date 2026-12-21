@@ -1,24 +1,30 @@
 dodops-manifest 1
-version 0.1.6
+version 0.1.7
 base files/
 launcher c34893c2e0759192d9f6ec3698443440acb893772ae06ac1bda035cd1e4cd5bf 321536 DODOPS.exe
 file 3bcb18f833dcdbc92ae77d183a56f8322fcb58ce510d49800fb874a3e46055b9 1338880 SDL2.dll
-file c20bdd8ee338f0ab5ae662adcfe35be0c83be2ced0f39771f414cce5260fb93e 1356288 dod/cl_dlls/client.dll
+file ce6506fcd425e457d2e8b7be6457ab0d06f2a975235d2a4ccbd2d9403f4e70f9 1358848 dod/cl_dlls/client.dll
 file aed51779f1eb66b3610fccdb4d87068a1f6d9d2409e3774c0030603c79f935ea 656896 dod/cl_dlls/menu.dll
-file cf17100f6675615b410fa5806f9f3ae12a5266a12fbcda9841992ea70814572e 1168896 dod/dlls/dod.dll
+file 79d1099dfd0bf2ed8a9f9b0f627d20046eb5bbd9efeb5f2678cfb65f0dc93b30 1169408 dod/dlls/dod.dll
 file c086f222403262b1ebe58a4eea11a11ca10d67f51c5416d2f5dffaf76615f15d 1389056 dod/dlls/yapb.dll
 file da8d3a87626bd7c54ba21c395f7e2921ec56898db2a9d628281ee6dc66a03283 16402 dod/dodops_icon.tga
-file 461eddfea98a55bc9b50b169014519f2751f7b8c3d3c851dcf7041c8d42fe291 3842937 dod/extras.pk3
+file 893ab0f2336624715012a9feb8690ba0a1edc72aedf426320eb6feff918a3e2c 3842937 dod/extras.pk3
 file 887b0186a9bc9ae8e08ada1c56b8075f3d750ff4846d73251a56f62f14b9ad06 23530 dod/resource/dodops_french.txt
 file b8dc29572b4f9a0cc5f251d2b99a753895d888140ccc6105841dc928c902b30a 747520 filesystem_stdio.dll
 file aed51779f1eb66b3610fccdb4d87068a1f6d9d2409e3774c0030603c79f935ea 656896 menu.dll
-file 779da722ff9e2e20ff33ee1fea9770d6d19622895e09886542522b0463beffbb 1102336 ref_gl.dll
-file a3041a485f12db2fdd5f25b10a19c09f2b08c9caa046c8c22737e084723c4277 253952 steam-broker.exe
+file b959a898fcc0e024427eb37106fb58f6d4dd20064347ee53f5897eacf2177fe7 1102336 ref_gl.dll
+file cf97e74b50da1d8d6ad122410f5d04ad06bfac8e0ca93a94234c577614eb3ede 256000 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ab4691529010b971aefefb5d4040e943f96992c964948002b9935858d241186 1700703 valve/extras.pk3
 file 40f04d48344ed91f8a4d2e57f1b82ee80f3c69f22fa944c9869184e50db29766 980480 vgui.dll
-file 7cc4620bab97341a1da3c276ef896c82caaa484b39a21f4bbeba07947a9fc079 3990016 xash.dll
+file 33cd1b837fa381971111fa4b529203d86a2ff3cc35d4ef5909689eb088042cac 3991040 xash.dll
 file af438df2e8d71059100517ba5ae7edf16f565c1f9899e6882f347b8ee3871148 570368 xash3d.exe
+note # 0.1.7
+note Weapon: It goes down and comes back at the same speed at any framerate when you sprint, crawl or swim.
+note Effects: Smoke, dirt, rocket trails and snow look the same at any framerate. They faded too fast at high FPS.
+note Grenades: In local games and on servers hosted with DoD:OPS, they roll the same distance at any framerate.
+note Party: The game only accepts a real server address from the party leader.
+note Stability: Better protection against faulty servers and maps that could crash the game.
 note # 0.1.6
 note Video: A Widescreen FOV switch under the resolution. Turn it off for the 90 FOV of the old screens.
 note Video: A Light gamma slider under the brightness, to light up the dark areas of the maps. It is now saved.
@@ -56,6 +62,12 @@ note First version: Day of Defeat on a recent engine, with a new menu in English
 note HUD: The original one, or a custom one with your own color and opacity.
 note Crosshair: Size, gap, color, and a code to share it.
 note Bots: On the maps of the game, with their number and level in Create server.
+notefr # 0.1.7
+notefr Arme : Elle se baisse et remonte à la même vitesse à tous les FPS quand vous sprintez, rampez ou nagez.
+notefr Effets : La fumée, la terre, les traînées de roquettes et la neige sont les mêmes à tous les FPS. Ils s'effaçaient trop vite à haut FPS.
+notefr Grenades : En partie locale et sur les serveurs hébergés avec DoD:OPS, elles roulent à la même distance à tous les FPS.
+notefr Groupe : Le jeu n'accepte plus qu'une vraie adresse de serveur de la part du chef de groupe.
+notefr Stabilité : Une meilleure protection contre les serveurs et les cartes défectueux qui pouvaient faire planter le jeu.
 notefr # 0.1.6
 notefr Vidéo : Un interrupteur FOV écran large sous la résolution. Désactivez-le pour le FOV de 90 des anciens écrans.
 notefr Vidéo : Un curseur Gamma des lumières sous la luminosité, pour éclaircir les zones sombres des cartes. Il est maintenant sauvegardé.

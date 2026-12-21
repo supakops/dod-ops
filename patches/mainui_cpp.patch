@@ -10,7 +10,7 @@ index 8fbef48..34c52c6 100644
 +# cle privee de signature ELO : ne jamais publier
 +menus/RankedSig.h
 diff --git a/BaseMenu.cpp b/BaseMenu.cpp
-index db9e8bd..8175273 100755
+index db9e8bd..6b1eaf6 100755
 --- a/BaseMenu.cpp
 +++ b/BaseMenu.cpp
 @@ -24,10 +24,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -156,7 +156,7 @@ index db9e8bd..8175273 100755
  
  	if( uiStatic.firstDraw )
  	{
-@@ -1212,6 +1256,28 @@ void UI_Init( void )
+@@ -1212,6 +1256,29 @@ void UI_Init( void )
  	ui_showclassmodels = EngFuncs::CvarRegister( "ui_showclassmodels", "1", FCVAR_ARCHIVE );
  	ui_show_window_stack = EngFuncs::CvarRegister( "ui_show_window_stack", "0", FCVAR_ARCHIVE );
  	ui_borderclip = EngFuncs::CvarRegister( "ui_borderclip", "0", FCVAR_ARCHIVE );
@@ -174,6 +174,7 @@ index db9e8bd..8175273 100755
 +	EngFuncs::CvarRegister( "ui_whatsnew_seen", "", FCVAR_ARCHIVE ); // CS:OPS: last version whose notes were shown
 +	EngFuncs::CvarRegister( "ui_ranked_seen", "", FCVAR_ARCHIVE ); // CS:OPS: newest ranked match already recapped
 +	EngFuncs::CvarRegister( "ui_favs_imported", "0", FCVAR_ARCHIVE ); // CS:OPS: Steam favorite servers already imported once
++	EngFuncs::CvarRegister( "ui_bot_enabled", "1", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_quota", "14", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_difficulty", "2", FCVAR_ARCHIVE );
 +	EngFuncs::CvarRegister( "ui_bot_quota_mode", "normal", FCVAR_ARCHIVE );
@@ -185,7 +186,7 @@ index db9e8bd..8175273 100755
  	ui_prefer_won_background = EngFuncs::CvarRegister( "ui_prefer_won_background", "0", FCVAR_ARCHIVE );
  	ui_background_stretch = EngFuncs::CvarRegister( "ui_background_stretch", "0", FCVAR_ARCHIVE );
  	ui_logohorizontal = EngFuncs::CvarRegister( "ui_logohorizontal", "0", FCVAR_ARCHIVE );
-@@ -1219,9 +1285,6 @@ void UI_Init( void )
+@@ -1219,9 +1286,6 @@ void UI_Init( void )
  	// show cl_predict dialog
  	EngFuncs::CvarRegister( "menu_mp_firsttime2", "1", FCVAR_ARCHIVE );
  
@@ -953,10 +954,10 @@ index 6760f6a..d6b4daf 100644
  {
 diff --git a/lang/dodops_french.txt b/lang/dodops_french.txt
 new file mode 100644
-index 0000000..c02d5c0
+index 0000000..ef06f55
 --- /dev/null
 +++ b/lang/dodops_french.txt
-@@ -0,0 +1,562 @@
+@@ -0,0 +1,563 @@
 +"lang"
 +{
 +"Language" "French"
@@ -1145,6 +1146,7 @@ index 0000000..c02d5c0
 +"Max players"	"Joueurs max"
 +"Rules"	"Règles"
 +"Bots"	"Bots"
++"Enable bots"	"Activer les bots"
 +"Number of bots"	"Nombre de bots"
 +"Bot difficulty"	"Difficulté des bots"
 +"Newbie"	"Débutant"
@@ -2420,7 +2422,7 @@ index afd48c9..cbe76c7 100644
  
  ADD_MENU( menu_controls, CMenuControls, UI_Controls_Menu );
 diff --git a/menus/CreateGame.cpp b/menus/CreateGame.cpp
-index 237a633..250e9e8 100644
+index 237a633..727672e 100644
 --- a/menus/CreateGame.cpp
 +++ b/menus/CreateGame.cpp
 @@ -20,23 +20,12 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
@@ -2451,7 +2453,7 @@ index 237a633..250e9e8 100644
  
  struct map_t
  {
-@@ -44,86 +33,240 @@ struct map_t
+@@ -44,86 +33,241 @@ struct map_t
  	char desc[CS_SIZE];
  };
  
@@ -2485,14 +2487,9 @@ index 237a633..250e9e8 100644
 +
 +	maps.RemoveAll();
 +	sel = top = 0;
- 
--	void Update() override;
--	int GetColumns() const override { return 2; }
--	int GetRows() const override { return Count(); }
--	const char *GetCellText( int line, int column ) override
++
 +	if( !EngFuncs::CreateMapsList( true ) || (afile = (char *)EngFuncs::COM_LoadFile( "maps.lst", NULL )) == NULL )
- 	{
--		switch( column )
++	{
 +		Con_Printf( "Cmd_GetMapsList: can't open maps.lst\n" );
 +		return;
 +	}
@@ -2506,9 +2503,14 @@ index 237a633..250e9e8 100644
 +
 +	char *pfile = afile;
 +	char token[1024];
-+
+ 
+-	void Update() override;
+-	int GetColumns() const override { return 2; }
+-	int GetRows() const override { return Count(); }
+-	const char *GetCellText( int line, int column ) override
 +	while(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
-+	{
+ 	{
+-		switch( column )
 +		map_t map;
 +
 +		Q_strncpy( map.name, token, sizeof( map.name ));
@@ -2521,12 +2523,12 @@ index 237a633..250e9e8 100644
 +			break; // unexpected end of file
  		}
 +		Q_strncpy( map.desc, token, sizeof( map.desc ));
- 
--		return NULL;
++
 +		// the maps of the game only (the list also has those of Half-Life)
 +		if( strnicmp( map.name, GAME_MAP_PREFIX, strlen( GAME_MAP_PREFIX )))
 +			continue;
-+
+ 
+-		return NULL;
 +		maps.AddToTail( map );
  	}
  
@@ -2668,6 +2670,7 @@ index 237a633..250e9e8 100644
 +	scrvardef_t *rowVar[SL_MAXROWS];
 +	int rowName, rowPass, rowPlayers;
 +	int firstBotRow = 0, lastBotRow = 0;
++	bool botsHidden = false;
  
 -	CMenuPicButton *done;
  private:
@@ -2739,7 +2742,7 @@ index 237a633..250e9e8 100644
  	{
  		if( EngFuncs::GetCvarFloat( "maxplayers" ) == 1.0f )
  			EngFuncs::HostEndGame( "end of the game" );
-@@ -132,7 +275,51 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
+@@ -132,7 +276,52 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
  	}
  
  	EngFuncs::CvarSetValue( "deathmatch", 1.0f );	// start deathmatch as default
@@ -2772,7 +2775,8 @@ index 237a633..250e9e8 100644
 +	// bot settings: save the ui_bot_* cvars, then give them to YaPB (yb_* cvars)
 +	for( int i = firstBotRow; i < lastBotRow; i++ )
 +		list.WriteRow( list.rows[i] );
-+	const int quota = (int)EngFuncs::GetCvarFloat( "ui_bot_quota" );
++	// without bots, the number chosen by the player is kept for the next time
++	const int quota = EngFuncs::GetCvarFloat( "ui_bot_enabled" ) ? (int)EngFuncs::GetCvarFloat( "ui_bot_quota" ) : 0;
 +	const char *mode = EngFuncs::GetCvarString( "ui_bot_quota_mode" );
 +	// the game keeps the teams within 2 players of each other and would refuse bots all on one side
 +	static bool limitRaised;
@@ -2792,7 +2796,7 @@ index 237a633..250e9e8 100644
  	UI_SaveScriptConfig();
  	UI_ApplyServerSettings();
  
-@@ -141,210 +328,184 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
+@@ -141,210 +330,195 @@ void CMenuCreateGame::Begin( CMenuBaseItem *pSelf, void *pExtra )
  	// all done, start server
  	const char *listenservercfg = EngFuncs::GetCvarString( "lservercfgfile" );
  
@@ -2823,22 +2827,29 @@ index 237a633..250e9e8 100644
 +void CMenuCreateGame::_Init( void )
  {
 -	char *afile;
+-
+-	if( !uiStatic.needMapListUpdate )
+-		return;
 +	typedef CMenuSettingsList SL;
 +	SL::Row *r;
  
--	if( !uiStatic.needMapListUpdate )
--		return;
-+	UI_ModernPageChrome( this, "CREATE SERVER" );
- 
 -	RemoveAll();
-+	list.LX = 40;
-+	list.LW = 540;
++	UI_ModernPageChrome( this, "CREATE SERVER" );
  
 -	if( !EngFuncs::CreateMapsList( true ) || (afile = (char *)EngFuncs::COM_LoadFile( "maps.lst", NULL )) == NULL )
 -	{
 -		parent->done->SetGrayed( true );
 -		Con_Printf( "Cmd_GetMapsList: can't open maps.lst\n" );
 -		return;
+-	}
++	list.LX = 40;
++	list.LW = 540;
+ 
+-	{
+-		map_t map;
+-		Q_strncpy( map.name, L( "GameUI_RandomMap" ), sizeof( map.name ));
+-		Q_strncpy( map.desc, "", sizeof( map.desc ));
+-		AddToTail( map );
 -	}
 +	list.AddHeader( "Server" );
 +	rowName = list.nrows;
@@ -2848,20 +2859,13 @@ index 237a633..250e9e8 100644
 +	rowPlayers = list.nrows;
 +	list.AddSlider( "Max players", "maxplayers", 2, MAX_CLIENTS, 1, 0, 32 );
  
-+	bool header = false;
-+	for( scrvardef_t *var = UI_GetServerScriptVars(); var; var = var->next )
- 	{
--		map_t map;
--		Q_strncpy( map.name, L( "GameUI_RandomMap" ), sizeof( map.name ));
--		Q_strncpy( map.desc, "", sizeof( map.desc ));
--		AddToTail( map );
--	}
--
 -	char *pfile = afile;
 -	char token[1024];
 -
 -	while(( pfile = EngFuncs::COM_ParseFile( pfile, token, sizeof( token ))) != NULL )
--	{
++	bool header = false;
++	for( scrvardef_t *var = UI_GetServerScriptVars(); var; var = var->next )
+ 	{
 -		map_t map;
 -
 -		Q_strncpy( map.name, token, sizeof( map.name ));
@@ -2879,10 +2883,10 @@ index 237a633..250e9e8 100644
 +			header = true;
  		}
 -		Q_strncpy( map.desc, token, sizeof( map.desc ));
- 
+-
 -		if ( !strncmp( map.name, "tr_", 3 ) )
 -			continue;
--
+ 
 -		AddToTail( map );
 +		const char *label = MM_Friendly( var->desc[0] ? var->desc : var->name );
 +		float def = (float)atof( var->value );
@@ -2910,6 +2914,7 @@ index 237a633..250e9e8 100644
 +	// bots (YaPB): the values live in ui_bot_* cvars, copied to the yb_* cvars when the server starts
 +	list.AddHeader( "Bots" );
 +	firstBotRow = list.nrows;
++	list.AddToggle( "Enable bots", "ui_bot_enabled", true );
 +	list.AddSlider( "Number of bots", "ui_bot_quota", 0, 31, 1, 0, 14 );
 +	r = list.AddChoice( "Bot difficulty", "ui_bot_difficulty", 2 );
 +	SL::AddOption( r, "Newbie", 0 );
@@ -2998,7 +3003,17 @@ index 237a633..250e9e8 100644
 -	hostName.szName = L( "GameUI_ServerName" );
 -	hostName.iMaxLength = 28;
 -	SET_EVENT_MULTI( hostName.onCvarGet,
--	{
++	// name, password and player count live in the same script
++	list.Load();
++	Q_strncpy( list.rows[rowName].text, UI_GetScriptCvar( "hostname" ), sizeof( list.rows[rowName].text ));
++	Q_strncpy( list.rows[rowPass].text, UI_GetScriptCvar( "sv_password" ), sizeof( list.rows[rowPass].text ));
++	int players = atoi( UI_GetScriptCvar( "maxplayers" ));
++	if( players <= 1 ) players = 16;
++	list.rows[rowPlayers].cur = (float)bound( 2, players, MAX_CLIENTS );
++
++	// Load() overwrote the rules from the cvars: put the script values back
++	for( int i = 0; i < list.nrows; i++ )
+ 	{
 -		CMenuField *self = (CMenuField*)pSelf;
 -		self->SetBuffer( UI_GetScriptCvar( self->CvarName() ) );
 -	});
@@ -3018,17 +3033,7 @@ index 237a633..250e9e8 100644
 -			self->SetBuffer( MAX_CLIENTS_STRING() );
 -	});
 -	SET_EVENT_MULTI( maxClients.onCvarGet,
-+	// name, password and player count live in the same script
-+	list.Load();
-+	Q_strncpy( list.rows[rowName].text, UI_GetScriptCvar( "hostname" ), sizeof( list.rows[rowName].text ));
-+	Q_strncpy( list.rows[rowPass].text, UI_GetScriptCvar( "sv_password" ), sizeof( list.rows[rowPass].text ));
-+	int players = atoi( UI_GetScriptCvar( "maxplayers" ));
-+	if( players <= 1 ) players = 16;
-+	list.rows[rowPlayers].cur = (float)bound( 2, players, MAX_CLIENTS );
-+
-+	// Load() overwrote the rules from the cvars: put the script values back
-+	for( int i = 0; i < list.nrows; i++ )
- 	{
+-	{
 -		CMenuField *self = (CMenuField*)pSelf;
 -		const char *val = UI_GetScriptCvar( self->CvarName() );
 -		self->SetBuffer( val );
@@ -3091,17 +3096,25 @@ index 237a633..250e9e8 100644
 -	// if( !EngFuncs::GetCvarFloat("public") )
 -	// 	nat.Hide();
 -	// else nat.Show();
--
--	mapsList.SetRect( 590, 230, -20, 465 );
--
--	hostName.SetRect( 350, 260, 205, 32 );
--	maxClients.SetRect( 350, 360, 205, 32 );
--	password.SetRect( 350, 460, 205, 32 );
 +	if( maps.startRequested )
 +	{
 +		maps.startRequested = false;
 +		StartPressed();
 +	}
+ 
+-	mapsList.SetRect( 590, 230, -20, 465 );
++	// the settings of the bots are only shown when there are bots
++	const bool noBots = list.rows[firstBotRow].cur == 0.0f;
++	for( int i = firstBotRow + 1; i < lastBotRow; i++ )
++		list.rows[i].gone = noBots;
++	// they are below the edge of the page: go down to them when the bots are switched on
++	if( botsHidden && !noBots )
++		list.scrollTarget = list.RowTop( firstBotRow - 1 );
++	botsHidden = noBots;
+ 
+-	hostName.SetRect( 350, 260, 205, 32 );
+-	maxClients.SetRect( 350, 360, 205, 32 );
+-	password.SetRect( 350, 460, 205, 32 );
 +	CMenuFramework::Draw();
  }
  
@@ -11475,10 +11488,10 @@ index 4115084..87c9d24 100644
  /*
 diff --git a/menus/SettingsList.h b/menus/SettingsList.h
 new file mode 100644
-index 0000000..4e037fa
+index 0000000..2a4db21
 --- /dev/null
 +++ b/menus/SettingsList.h
-@@ -0,0 +1,1008 @@
+@@ -0,0 +1,1013 @@
 +#ifndef SETTINGSLIST_H
 +#define SETTINGSLIST_H
 +
@@ -11521,6 +11534,7 @@ index 0000000..4e037fa
 +		char text[48];          // T_TEXT, T_COLOR: the edited string
 +		char origText[48];      // T_TEXT, T_COLOR: the string loaded from the cvar
 +		bool off;               // grayed, another row makes it useless
++		bool gone;              // not on the page: takes no room, another row brings it back
 +		bool hide;              // T_TEXT: shown as stars (password)
 +		int  maxlen;
 +		char keyText[2][24];    // T_BIND: the two keys bound to the action (cvar = the command)
@@ -11861,22 +11875,24 @@ index 0000000..4e037fa
 +	void Defaults() { for( int i = 0; i < nrows; i++ ) SetToDefault( rows[i] ); }
 +
 +	// ---- geometry ----
++	int RowH( int idx ) const { return rows[idx].gone ? 0 : ( rows[idx].type == T_HEADER ? HH : RH ); }
++
 +	float ContentHeight() const
 +	{
 +		float h = 0;
-+		for( int i = 0; i < nrows; i++ ) h += rows[i].type == T_HEADER ? HH : RH;
++		for( int i = 0; i < nrows; i++ ) h += RowH( i );
 +		return h + 24;
 +	}
 +
 +	float RowTop( int idx ) const
 +	{
 +		float y = 0;
-+		for( int i = 0; i < idx; i++ ) y += rows[i].type == T_HEADER ? HH : RH;
++		for( int i = 0; i < idx; i++ ) y += RowH( i );
 +		return y;
 +	}
 +
 +	int RowPixelY( int idx ) const { return m_scPos.y + (int)(( RowTop( idx ) - scroll ) * uiStatic.scaleY ); }
-+	int RowPixelH( int idx ) const { return (int)(( rows[idx].type == T_HEADER ? HH : RH ) * uiStatic.scaleY ); }
++	int RowPixelH( int idx ) const { return (int)( RowH( idx ) * uiStatic.scaleY ); }
 +	int ColLeft() const { return MM_X( LX ); }
 +	int ColWidth() const { return (int)( LW * uiStatic.scaleX ); }
 +	int CtrlRight() const { return MM_X( LX + LW - 16 ); }
@@ -12173,6 +12189,8 @@ index 0000000..4e037fa
 +			Row &r = rows[i];
 +			const int y = RowPixelY( i ), h = RowPixelH( i );
 +
++			if( r.gone )
++				continue;
 +			if( y + h < m_scPos.y || y > m_scPos.y + m_scSize.h )
 +				continue;
 +

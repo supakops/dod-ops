@@ -1,24 +1,29 @@
 dodops-manifest 1
-version 0.1.7
+version 0.1.8
 base files/
 launcher c34893c2e0759192d9f6ec3698443440acb893772ae06ac1bda035cd1e4cd5bf 321536 DODOPS.exe
 file 3bcb18f833dcdbc92ae77d183a56f8322fcb58ce510d49800fb874a3e46055b9 1338880 SDL2.dll
-file ce6506fcd425e457d2e8b7be6457ab0d06f2a975235d2a4ccbd2d9403f4e70f9 1358848 dod/cl_dlls/client.dll
-file aed51779f1eb66b3610fccdb4d87068a1f6d9d2409e3774c0030603c79f935ea 656896 dod/cl_dlls/menu.dll
+file ce0fafad8a8ebbc6bf82cb21437cc4e1f2c5aafeff32d415205e7efc95a3ec57 1358848 dod/cl_dlls/client.dll
+file ba95bf32163971e1c34298dd7801fa3b12270cefa88e965d44c56896ea490eec 656384 dod/cl_dlls/menu.dll
 file 79d1099dfd0bf2ed8a9f9b0f627d20046eb5bbd9efeb5f2678cfb65f0dc93b30 1169408 dod/dlls/dod.dll
 file c086f222403262b1ebe58a4eea11a11ca10d67f51c5416d2f5dffaf76615f15d 1389056 dod/dlls/yapb.dll
 file da8d3a87626bd7c54ba21c395f7e2921ec56898db2a9d628281ee6dc66a03283 16402 dod/dodops_icon.tga
-file 893ab0f2336624715012a9feb8690ba0a1edc72aedf426320eb6feff918a3e2c 3842937 dod/extras.pk3
-file 887b0186a9bc9ae8e08ada1c56b8075f3d750ff4846d73251a56f62f14b9ad06 23530 dod/resource/dodops_french.txt
+file 81c4a8a1c1fd2b33405a2eee34089e882feb1a9a8a401fb4d1835c8235e950cb 3842937 dod/extras.pk3
+file f7e8e3e43272fb391daaa3fee6a289b060c0396fd36b3579d8cfaa3182a90e35 23563 dod/resource/dodops_french.txt
 file b8dc29572b4f9a0cc5f251d2b99a753895d888140ccc6105841dc928c902b30a 747520 filesystem_stdio.dll
-file aed51779f1eb66b3610fccdb4d87068a1f6d9d2409e3774c0030603c79f935ea 656896 menu.dll
+file ba95bf32163971e1c34298dd7801fa3b12270cefa88e965d44c56896ea490eec 656384 menu.dll
 file b959a898fcc0e024427eb37106fb58f6d4dd20064347ee53f5897eacf2177fe7 1102336 ref_gl.dll
 file cf97e74b50da1d8d6ad122410f5d04ad06bfac8e0ca93a94234c577614eb3ede 256000 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ab4691529010b971aefefb5d4040e943f96992c964948002b9935858d241186 1700703 valve/extras.pk3
 file 40f04d48344ed91f8a4d2e57f1b82ee80f3c69f22fa944c9869184e50db29766 980480 vgui.dll
-file 33cd1b837fa381971111fa4b529203d86a2ff3cc35d4ef5909689eb088042cac 3991040 xash.dll
+file 86f8039c68a7e47cdaf193b6950153384957ed4ab6c7f32c39c28372fc52d815 3996160 xash.dll
 file af438df2e8d71059100517ba5ae7edf16f565c1f9899e6882f347b8ee3871148 570368 xash3d.exe
+note # 0.1.8
+note Create server: A switch turns the bots on or off. Their settings only show when it is on.
+note Demos: Your own shots and footsteps are now recorded. Demos recorded before this version stay without them.
+note Demos: The names of the players who joined during the map are shown.
+note Crashes: The game no longer closes when a flag is captured while you watch a demo.
 note # 0.1.7
 note Weapon: It goes down and comes back at the same speed at any framerate when you sprint, crawl or swim.
 note Effects: Smoke, dirt, rocket trails and snow look the same at any framerate. They faded too fast at high FPS.
@@ -62,6 +67,11 @@ note First version: Day of Defeat on a recent engine, with a new menu in English
 note HUD: The original one, or a custom one with your own color and opacity.
 note Crosshair: Size, gap, color, and a code to share it.
 note Bots: On the maps of the game, with their number and level in Create server.
+notefr # 0.1.8
+notefr Créer un serveur : Un interrupteur active ou désactive les bots. Leurs réglages ne s'affichent que s'il est activé.
+notefr Démos : Vos propres tirs et bruits de pas sont maintenant enregistrés. Les démos enregistrées avant cette version restent sans ces sons.
+notefr Démos : Les noms des joueurs arrivés en cours de carte s'affichent.
+notefr Plantages : Le jeu ne se ferme plus quand un drapeau est capturé pendant que vous regardez une démo.
 notefr # 0.1.7
 notefr Arme : Elle se baisse et remonte à la même vitesse à tous les FPS quand vous sprintez, rampez ou nagez.
 notefr Effets : La fumée, la terre, les traînées de roquettes et la neige sont les mêmes à tous les FPS. Ils s'effaçaient trop vite à haut FPS.

@@ -2155,7 +2155,7 @@ index dd7d17a..27f50f3 100644
  void HUD_SafeAreaInsets( int &left, int &top, int &right, int &bottom );
  
 diff --git a/cl_dll/hud_spectator.cpp b/cl_dll/hud_spectator.cpp
-index db9ada2..86daf53 100644
+index db9ada2..ecd321b 100644
 --- a/cl_dll/hud_spectator.cpp
 +++ b/cl_dll/hud_spectator.cpp
 @@ -328,7 +328,7 @@ int UTIL_FindEntityInMap( const char *name, float *origin, float *angle )
@@ -2167,6 +2167,15 @@ index db9ada2..86daf53 100644
  
  			// another hack to fix keynames with trailing spaces
  			n = strlen( keyname );
+@@ -702,7 +702,7 @@ void CHudSpectator::FindPlayer( const char *name )
+ 
+ 		gEngfuncs.pfnGetPlayerInfo( i, &g_PlayerInfoList[i] );
+ 
+-		if( !stricmp( g_PlayerInfoList[pEnt->index].name, name ) )
++		if( g_PlayerInfoList[pEnt->index].name && !stricmp( g_PlayerInfoList[pEnt->index].name, name ) )
+ 		{
+ 			g_iUser2 = i;
+ 			break;
 @@ -1046,7 +1046,7 @@ bool CHudSpectator::ParseOverviewFile()
  				if( !stricmp( token, "image" ) )
  				{
@@ -3925,6 +3934,32 @@ index 3b48916..3d7d951 100644
  
  	// Hack: Play Timer sound when a grenade icon is played (in 0.8 seconds)
  	if( strstr(m_IconList[i].szSpriteName, "grenade") )
+diff --git a/cl_dll/text_message.cpp b/cl_dll/text_message.cpp
+index 4eb7964..3101b5f 100644
+--- a/cl_dll/text_message.cpp
++++ b/cl_dll/text_message.cpp
+@@ -273,6 +273,11 @@ int CHudTextMessage::MsgFunc_CapMsg( const char *pszName, int iSize, void *pbuf
+ 	{
+ 		gEngfuncs.pfnGetPlayerInfo( playerindex, &g_PlayerInfoList[playerindex] );
+ 		playername = g_PlayerInfoList[playerindex].name;
++
++		// the slot can be empty, in a demo or when the player has just left: the original crashes here
++		if( !playername )
++			playername = (char *)"";
++
+ 		basemsg = "#MAP_PLAYER_CAP";
+ 	}
+ 	else
+@@ -307,7 +312,8 @@ int CHudTextMessage::MsgFunc_CapMsg( const char *pszName, int iSize, void *pbuf
+ 	else
+ 		team = (char *)"#THE_AXIS";
+ 
+-	StripCRFromEnd( playername );
++	if( *playername )
++		StripCRFromEnd( playername );
+ 	StripCRFromEnd( pointname );
+ 
+ 	gHUD.m_SayText.SayTextPrint( basemsg, 256, -1, team, pointname, playername, NULL );
 diff --git a/cl_dll/tri.cpp b/cl_dll/tri.cpp
 index d2b8e11..234f8f4 100644
 --- a/cl_dll/tri.cpp

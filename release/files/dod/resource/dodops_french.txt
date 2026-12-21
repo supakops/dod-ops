@@ -186,6 +186,7 @@
 "Max players"	"Joueurs max"
 "Rules"	"Règles"
 "Bots"	"Bots"
+"Enable bots"	"Activer les bots"
 "Number of bots"	"Nombre de bots"
 "Bot difficulty"	"Difficulté des bots"
 "Newbie"	"Débutant"

@@ -18,10 +18,16 @@ index 9b98264..1079b6f 100644
  		#define offsetof( s, m )   __builtin_offsetof( s, m )
  	#endif // !defined( offsetof )
 diff --git a/engine/client/cl_demo.c b/engine/client/cl_demo.c
-index e1c46ca..4072fc0 100644
+index e1c46ca..450dcd6 100644
 --- a/engine/client/cl_demo.c
 +++ b/engine/client/cl_demo.c
-@@ -111,6 +111,24 @@ struct
+@@ -107,10 +107,30 @@ struct
+ 	// interpolation stuff
+ 	demoangle_t	cmds[ANGLE_BACKUP];
+ 	int		angle_position;
++
++	qboolean		has_effects;	// DoD:OPS: the demo holds the effects of the prediction
+ } demo;
  
  static qboolean CL_NextDemo( void );
  
@@ -46,7 +52,176 @@ index e1c46ca..4072fc0 100644
  static int CL_GetDemoNetProtocol( connprotocol_t proto )
  {
  	switch( proto )
-@@ -940,12 +958,21 @@ qboolean CL_DemoReadMessage( byte *buffer, size_t *length )
+@@ -384,6 +404,145 @@ void GAME_EXPORT CL_WriteDemoUserMessage( int size, byte *buffer )
+ 	FS_Write( cls.demofile, buffer, size );
+ }
+ 
++/*
++====================
++DoD:OPS: effects of the prediction
++
++The shots and the steps of the player who records are made by the prediction of the client: the server does not send
++them back, so they were not in the demo. The playback can't predict them again, the state sent by the server is already
++the one after the shot. They are written as user data with an own identifier, a demo without them is still played.
++====================
++*/
++#define DEMO_EFFECT_ID	(('X'<<24)+('F'<<16)+('E'<<8)+'O') // little-endian "OEFX"
++
++enum { DEMO_EFFECT_START = 0, DEMO_EFFECT_EVENT, DEMO_EFFECT_SOUND, DEMO_EFFECT_PLAYER };
++
++typedef struct
++{
++	int		id;
++	int		type;
++	int		flags;
++	int		index;		// event: index of the event, sound: channel
++	float		delay;
++	float		volume;
++	float		attn;
++	int		pitch;
++	event_args_t	args;		// event
++	char		sample[MAX_QPATH];	// sound
++} demoeffect_t;
++
++typedef struct
++{
++	int		id;
++	int		type;
++	int		slot;
++	int		userid;
++	char		userinfo[MAX_INFO_STRING];
++} demoplayer_t;
++
++qboolean CL_DemoHasEffects( void )
++{
++	return cls.demoplayback && demo.has_effects;
++}
++
++void CL_WriteDemoEvent( int flags, int index, float delay, const event_args_t *args )
++{
++	demoeffect_t fx = { .id = DEMO_EFFECT_ID, .type = DEMO_EFFECT_EVENT, .flags = flags, .index = index, .delay = delay };
++
++	if( !cls.demorecording || cls.demowaiting )
++		return;
++
++	fx.args = *args;
++	CL_WriteDemoUserMessage( sizeof( fx ), (byte *)&fx );
++}
++
++void CL_WriteDemoSound( int channel, const char *sample, float volume, float attn, int flags, int pitch )
++{
++	demoeffect_t fx = { .id = DEMO_EFFECT_ID, .type = DEMO_EFFECT_SOUND, .flags = flags, .index = channel, .volume = volume, .attn = attn, .pitch = pitch };
++
++	if( !cls.demorecording || cls.demowaiting )
++		return;
++
++	Q_strncpy( fx.sample, sample, sizeof( fx.sample ));
++	CL_WriteDemoUserMessage( sizeof( fx ), (byte *)&fx );
++}
++
++// the startup part of the demo only has the players who were there when the map was loaded: write those of now,
++// the ones who joined later had no name in the demo
++static void CL_WriteDemoPlayers( void )
++{
++	for( int i = 0; i < cl.maxclients; i++ )
++	{
++		demoplayer_t pl = { .id = DEMO_EFFECT_ID, .type = DEMO_EFFECT_PLAYER, .slot = i, .userid = cl.players[i].userid };
++		const int size = sizeof( pl );
++
++		if( !cl.players[i].name[0] )
++			continue;
++
++		Q_strncpy( pl.userinfo, cl.players[i].userinfo, sizeof( pl.userinfo ));
++		CL_WriteDemoCmdHeader( dem_userdata, cls.demofile );
++		FS_Write( cls.demofile, &size, sizeof( int ));
++		FS_Write( cls.demofile, &pl, sizeof( pl ));
++	}
++}
++
++static void CL_ReadDemoPlayer( const byte *buffer )
++{
++	demoplayer_t pl;
++
++	memcpy( &pl, buffer, sizeof( pl ));
++	if( pl.slot < 0 || pl.slot >= MAX_CLIENTS )
++		return;
++
++	player_info_t *player = &cl.players[pl.slot];
++
++	pl.userinfo[sizeof( pl.userinfo ) - 1] = 0;
++	player->userid = pl.userid;
++	Q_strncpy( player->userinfo, pl.userinfo, sizeof( player->userinfo ));
++	Q_strncpy( player->name, Info_ValueForKey( player->userinfo, "name" ), sizeof( player->name ));
++	Q_strncpy( player->model, Info_ValueForKey( player->userinfo, "model" ), sizeof( player->model ));
++	player->topcolor = Q_atoi( Info_ValueForKey( player->userinfo, "topcolor" ));
++	player->bottomcolor = Q_atoi( Info_ValueForKey( player->userinfo, "bottomcolor" ));
++	player->spectator = Q_atoi( Info_ValueForKey( player->userinfo, "*hltv" ));
++}
++
++// true if the user data is ours, it is not for the client.dll
++static qboolean CL_ReadDemoEffect( const byte *buffer, size_t size )
++{
++	demoeffect_t fx;
++
++	if( size == sizeof( demoplayer_t ) && !memcmp( buffer, &(int[]){ DEMO_EFFECT_ID, DEMO_EFFECT_PLAYER }, sizeof( int ) * 2 ))
++	{
++		CL_ReadDemoPlayer( buffer );
++		return true;
++	}
++
++	if( size != sizeof( fx ))
++		return false;
++
++	memcpy( &fx, buffer, sizeof( fx ));
++	if( fx.id != DEMO_EFFECT_ID )
++		return false;
++
++	switch( fx.type )
++	{
++	case DEMO_EFFECT_START:
++		demo.has_effects = true;
++		break;
++	case DEMO_EFFECT_EVENT:
++		if( cls.state == ca_active && fx.index > 0 && fx.index < MAX_EVENTS )
++			CL_QueueEvent( fx.flags, fx.index, fx.delay, &fx.args );
++		break;
++	case DEMO_EFFECT_SOUND:
++		fx.sample[sizeof( fx.sample ) - 1] = 0;
++		if( cls.state == ca_active && fx.sample[0] )
++			S_StartSound( NULL, cl.playernum + 1, fx.index, S_RegisterSound( fx.sample ), fx.volume, fx.attn, fx.pitch, fx.flags );
++		break;
++	}
++
++	return true;
++}
++
+ /*
+ ====================
+ CL_WriteDemoHeader
+@@ -466,6 +625,14 @@ static void CL_WriteDemoHeader( const char *name )
+ 	// write the client's realtime value out so we can synchronize the reads.
+ 	CL_WriteDemoCmdHeader( dem_jumptime, cls.demofile );
+ 
++	// DoD:OPS: tell the playback that the effects of the prediction are in the demo
++	const demoeffect_t fx = { .id = DEMO_EFFECT_ID, .type = DEMO_EFFECT_START };
++	const int fxsize = sizeof( fx );
++	CL_WriteDemoCmdHeader( dem_userdata, cls.demofile );
++	FS_Write( cls.demofile, &fxsize, sizeof( int ));
++	FS_Write( cls.demofile, &fx, sizeof( fx ));
++	CL_WriteDemoPlayers();
++
+ 	if( clgame.hInstance ) clgame.dllFuncs.pfnReset();
+ 
+ 	Cbuf_InsertText( "fullupdate\n" );
+@@ -716,6 +883,7 @@ static void CL_DemoStartPlayback( int mode )
+ 	}
+ 
+ 	cls.demoplayback = mode;
++	demo.has_effects = false;
+ 	cls.state = ca_connected;
+ 	cl.background = (cls.demonum != -1) ? true : false;
+ 	cls.spectator = false;
+@@ -940,12 +1108,21 @@ qboolean CL_DemoReadMessage( byte *buffer, size_t *length )
  		return false;
  	}
  
@@ -69,7 +244,26 @@ index e1c46ca..4072fc0 100644
  	if( cls.demoplayback == DEMO_QUAKE1 )
  		return CL_DemoReadMessageQuake( buffer, length );
  
-@@ -1170,6 +1197,15 @@ void CL_StopPlayback( void )
+@@ -982,7 +1159,8 @@ qboolean CL_DemoReadMessage( byte *buffer, size_t *length )
+ 		// don't read next usercmd_t so predicting will work properly
+ 		if( cmd == dem_usercmd && lastpos != 0 && demo.framecount != 0 )
+ 		{
+-			FS_Seek( cls.demofile, lastpos, SEEK_SET );
++			// DoD:OPS: back to this command, not to the end of the last one: the user data between them was read twice
++			FS_Seek( cls.demofile, curpos, SEEK_SET );
+ 			return false; // not time yet.
+ 		}
+ 
+@@ -1000,7 +1178,7 @@ qboolean CL_DemoReadMessage( byte *buffer, size_t *length )
+ 			userbuf = Mem_Malloc( cls.mempool, size );
+ 			FS_Read( cls.demofile, userbuf, size );
+ 
+-			if( clgame.hInstance )
++			if( !CL_ReadDemoEffect( userbuf, size ) && clgame.hInstance )
+ 				clgame.dllFuncs.pfnDemo_ReadBuffer( size, userbuf );
+ 			Mem_Free( userbuf );
+ 			userbuf = NULL;
+@@ -1170,6 +1348,15 @@ void CL_StopPlayback( void )
  {
  	if( !cls.demoplayback ) return;
  
@@ -85,7 +279,7 @@ index e1c46ca..4072fc0 100644
  	// release demofile
  	FS_Close( cls.demofile );
  	cls.demoplayback = false;
-@@ -1766,3 +1802,101 @@ void CL_ListDemo_f( void )
+@@ -1766,3 +1953,101 @@ void CL_ListDemo_f( void )
  
  	FS_Close( f );
  }
@@ -494,6 +688,30 @@ index ec7fdeb..f1b7fd2 100644
  
  		if( pent->visframe != framecount )
  		{
+diff --git a/engine/client/cl_events.c b/engine/client/cl_events.c
+index 245b8f7..438be5d 100644
+--- a/engine/client/cl_events.c
++++ b/engine/client/cl_events.c
+@@ -326,7 +326,7 @@ CL_QueueEvent
+ 
+ =============
+ */
+-static void CL_QueueEvent( int flags, int index, float delay, event_args_t *args )
++void CL_QueueEvent( int flags, int index, float delay, event_args_t *args )
+ {
+ 	event_info_t	*ei;
+ 
+@@ -523,5 +523,10 @@ void GAME_EXPORT CL_PlaybackEvent( int flags, const edict_t *pInvoker, word even
+ 		.bparam2 = bparam2,
+ 	};
+ 
++	// DoD:OPS: the demo has the events of the player who recorded it
++	if( CL_DemoHasEffects( ))
++		return;
++
++	CL_WriteDemoEvent( flags, eventindex, delay, &args );
+ 	CL_QueueEvent( flags, eventindex, delay, &args );
+ }
 diff --git a/engine/client/cl_font.c b/engine/client/cl_font.c
 index 35c2939..6c50aab 100644
 --- a/engine/client/cl_font.c
@@ -1828,7 +2046,7 @@ index b428096..4b74484 100644
  
  	V_CalcViewRect ();	// compute viewport rectangle
 diff --git a/engine/client/client.h b/engine/client/client.h
-index ecb69a1..dc7f3e1 100644
+index ecb69a1..e85c251 100644
 --- a/engine/client/client.h
 +++ b/engine/client/client.h
 @@ -278,6 +278,17 @@ typedef struct
@@ -1874,7 +2092,18 @@ index ecb69a1..dc7f3e1 100644
  extern convar_t	cl_nosmooth;
  extern convar_t	cl_smoothtime;
  extern convar_t	cl_crosshair;
-@@ -1225,6 +1240,13 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
+@@ -811,6 +826,10 @@ void CL_StartupDemoHeader( void );
+ void CL_DrawDemoRecording( void );
+ void CL_WriteDemoUserCmd( int cmdnumber );
+ void CL_WriteDemoMessage( qboolean startup, int start, sizebuf_t *msg );
++qboolean CL_DemoHasEffects( void );
++void CL_WriteDemoEvent( int flags, int index, float delay, const event_args_t *args );
++void CL_WriteDemoSound( int channel, const char *sample, float volume, float attn, int flags, int pitch );
++void CL_QueueEvent( int flags, int index, float delay, event_args_t *args );
+ void CL_WriteDemoUserMessage( int size, byte *buffer );
+ qboolean CL_DemoReadMessage( byte *buffer, size_t *length );
+ void CL_DemoInterpolateAngles( void );
+@@ -1225,6 +1244,13 @@ void CL_GetSecuredClientAPI( CL_EXPORT_FUNCS F );
  void SteamBroker_Init( void );
  void SteamBroker_Shutdown( void );
  void SteamBroker_Frame( void );
@@ -1888,7 +2117,7 @@ index ecb69a1..dc7f3e1 100644
  qboolean SteamBroker_InitiateGameConnection( netadr_t serveradr, int challenge );
  void SteamBroker_TerminateGameConnection( void );
  
-@@ -1254,6 +1276,13 @@ const char *Key_GetDefaultBinding( int keynum );
+@@ -1254,6 +1280,13 @@ const char *Key_GetDefaultBinding( int keynum );
  void Key_SetBinding( int keynum, const char *binding );
  const char *Key_LookupBinding( const char *pBinding );
  void Key_ClearStates( void );
@@ -2489,7 +2718,7 @@ index 1f83e67..e71bde8 100644
  
  /*
 diff --git a/engine/client/dll_int/cl_pmove.c b/engine/client/dll_int/cl_pmove.c
-index 9ca1f79..876b3b2 100644
+index 9ca1f79..9140140 100644
 --- a/engine/client/dll_int/cl_pmove.c
 +++ b/engine/client/dll_int/cl_pmove.c
 @@ -207,6 +207,28 @@ void CL_CheckPredictionError( void )
@@ -2521,7 +2750,19 @@ index 9ca1f79..876b3b2 100644
  	// save the prediction error for interpolation
  	if( dist > MAX_PREDICTION_ERROR )
  	{
-@@ -1025,7 +1047,9 @@ void CL_PredictMovement( qboolean repredicting )
+@@ -685,9 +707,10 @@ static float GAME_EXPORT pfnTraceModel( physent_t *pe, float *start, float *end,
+ 
+ static void GAME_EXPORT pfnPlaySound( int channel, const char *sample, float volume, float attenuation, int fFlags, int pitch )
+ {
+-	if( !clgame.pmove->runfuncs )
++	if( !clgame.pmove->runfuncs || CL_DemoHasEffects( ))
+ 		return;
+ 
++	CL_WriteDemoSound( channel, sample, volume, attenuation, fFlags, pitch );
+ 	S_StartSound( NULL, clgame.pmove->player_index + 1, channel, S_RegisterSound( sample ), volume, attenuation, pitch, fFlags );
+ }
+ 
+@@ -1025,7 +1048,9 @@ void CL_PredictMovement( qboolean repredicting )
  	if( !frame->valid ) return;
  
  	time = frame->time;
@@ -2532,7 +2773,7 @@ index 9ca1f79..876b3b2 100644
  	cl.local.repredicting = repredicting;
  	cl.local.onground = -1;
  
-@@ -1050,7 +1074,9 @@ void CL_PredictMovement( qboolean repredicting )
+@@ -1050,7 +1075,9 @@ void CL_PredictMovement( qboolean repredicting )
  		VectorCopy( to->playerstate.origin, cl.local.predicted_origins[current_command_mod] );
  		to_cmd->processedfuncs = true;
  
@@ -2543,7 +2784,7 @@ index 9ca1f79..876b3b2 100644
  			break;
  
  		from = to;
-@@ -1088,7 +1114,7 @@ void CL_PredictMovement( qboolean repredicting )
+@@ -1088,7 +1115,7 @@ void CL_PredictMovement( qboolean repredicting )
  	// now interpolate some fraction of the final frame
  	if( to_cmd->senttime != from_cmd->senttime )
  		f = bound( 0.0, ( host.realtime - from_cmd->senttime ) / ( to_cmd->senttime - from_cmd->senttime ), 1.0 );

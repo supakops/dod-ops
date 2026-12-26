@@ -1,5 +1,5 @@
 diff --git a/dlls/client.cpp b/dlls/client.cpp
-index cb4c5a4..bef9ed3 100644
+index cb4c5a4..1bae12c 100644
 --- a/dlls/client.cpp
 +++ b/dlls/client.cpp
 @@ -302,14 +302,16 @@ void Host_Say( edict_t *pEntity, int teamonly )
@@ -21,6 +21,21 @@ index cb4c5a4..bef9ed3 100644
  		p = szTemp;
  	}
  
+@@ -1235,11 +1237,10 @@ void SetupVisibility( edict_t *pViewEntity, edict_t *pClient, unsigned char **pv
+ 		pView = pPlayer->m_hObserverTarget->pev->pContainingEntity;
+ 	}
+ 
++	// DoD:OPS: the eyes, where the view is drawn from. The Half-Life SDK put the point 18 units lower for a crouched
++	// player: behind a low wall it went below the top of the wall, and the doors and flags that the player sees
++	// over it were not sent any more. Prone, it went under the floor.
+ 	org = pView->v.origin + pView->v.view_ofs;
+-	if( pView->v.flags & FL_DUCKING )
+-	{
+-		org = org + ( VEC_HULL_MIN - VEC_DUCK_HULL_MIN );
+-	}
+ 
+ 	*pvs = ENGINE_SET_PVS( ( float * ) &org );
+ 	*pas = ENGINE_SET_PAS( ( float * ) &org );
 diff --git a/dlls/dod_gamerules.cpp b/dlls/dod_gamerules.cpp
 index c4da95d..7b2986e 100644
 --- a/dlls/dod_gamerules.cpp

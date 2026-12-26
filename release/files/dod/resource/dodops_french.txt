@@ -426,6 +426,7 @@
 "Show the time of the messages [hh:mm]"	"Afficher l'heure des messages [hh:mm]"
 "Show the kills in the console"	"Afficher les éliminations dans la console"
 "Console text size"	"Taille du texte de la console"
+"Console in a window, as in the old Half-Life"	"Console dans une fenêtre, comme dans l'ancien Half-Life"
 "View a list of Day of Defeat game servers and join the one of your choice."	"Voir la liste des serveurs Day of Defeat et rejoindre celui de votre choix."
 "Set up a Day of Defeat game on a local area network."	"Créer une partie Day of Defeat en réseau local."
 "WHAT'S NEW IN %s %s"	"NOUVEAUTÉS DE %s %s"

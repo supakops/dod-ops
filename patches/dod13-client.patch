@@ -57,6 +57,41 @@ index e4a53cd..909ccfd 100644
  
  	// the sequence has just started
  	if( m_pCurrentEntity->latched.sequencetime == m_pCurrentEntity->curstate.animtime )
+diff --git a/cl_dll/StudioModelRenderer.cpp b/cl_dll/StudioModelRenderer.cpp
+index ca33844..7aae392 100644
+--- a/cl_dll/StudioModelRenderer.cpp
++++ b/cl_dll/StudioModelRenderer.cpp
+@@ -1077,9 +1077,19 @@ void CStudioModelRenderer::StudioMergeBones( model_t *m_pSubModel )
+ 	}
+ }
+ 
++// DoD:OPS: the weapons that zoom through a scope, or the binoculars
++static bool IsZoomWeapon( void )
++{
++	const int id = gHUD.GetCurrentWeaponId();
++
++	if( id == WEAPON_SPRING || id == WEAPON_SCOPEDKAR || id == WEAPON_BINOC || id == WEAPON_FG42 )
++		return true;
++
++	return id == WEAPON_ENFIELD && ( g_iWeaponFlags & WPNSTATE_SCOPED ) != 0;
++}
++
+ /*
+ ====================
+-StudioDrawModel
+ 
+ ====================
+ */
+@@ -1096,7 +1106,8 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
+ 	m_pCurrentEntity = IEngineStudio.GetCurrentEntity();
+ 
+ 	// the view model is not drawn while the view is zoomed (the scope is drawn over the screen)
+-	if( gHUD.m_iFOV <= 89 )
++	// DoD:OPS: only with a scope or the binoculars: the original also hid it when a server plugin changes the FOV
++	if( gHUD.m_iFOV <= 89 && IsZoomWeapon() )
+ 	{
+ 		cl_entity_t *viewmodel = gEngfuncs.GetViewModel();
+ 
 diff --git a/cl_dll/ammo.cpp b/cl_dll/ammo.cpp
 index 556f793..9f95313 100644
 --- a/cl_dll/ammo.cpp

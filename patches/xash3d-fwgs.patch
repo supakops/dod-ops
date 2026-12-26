@@ -2132,10 +2132,10 @@ index ecb69a1..e85c251 100644
  void Key_EnumCmds_f( void );
  void Key_SetKeyDest( int key_dest );
 diff --git a/engine/client/console.c b/engine/client/console.c
-index c7b35c5..5df89f5 100644
+index c7b35c5..4524133 100644
 --- a/engine/client/console.c
 +++ b/engine/client/console.c
-@@ -34,6 +34,15 @@ static CVAR_DEFINE_AUTO( con_color, "240 180 24", FCVAR_ARCHIVE, "set a custom c
+@@ -34,6 +34,17 @@ static CVAR_DEFINE_AUTO( con_color, "240 180 24", FCVAR_ARCHIVE, "set a custom c
  static CVAR_DEFINE_AUTO( scr_drawversion, "1", FCVAR_ARCHIVE, "draw version in menu or screenshots, doesn't affect console" );
  static CVAR_DEFINE_AUTO( con_oldfont, "0", 0, "use legacy font from gfx.wad, might be missing or broken" );
  static CVAR_DEFINE_AUTO( con_showcompletion, "1", FCVAR_ARCHIVE, "perform simplified autocompletion while typing" );
@@ -2147,11 +2147,13 @@ index c7b35c5..5df89f5 100644
 +static CVAR_DEFINE_AUTO( con_color_chat, "255 255 255", FCVAR_ARCHIVE, "color of the chat (all) in the console" );
 +static CVAR_DEFINE_AUTO( con_color_team, "140 230 140", FCVAR_ARCHIVE, "color of the team chat and radio in the console" );
 +static CVAR_DEFINE_AUTO( con_color_server, "110 205 235", FCVAR_ARCHIVE, "color of the server messages (plugins) in the console" );
++static CVAR_DEFINE_AUTO( con_style, "0", FCVAR_ARCHIVE, "console look: 0 slides from the top, 1 window as in the old Half-Life (move it by its title, size it by its corner)" );
++static CVAR_DEFINE_AUTO( con_window, "", FCVAR_ARCHIVE, "place of the console window: x y width height" );
 +static CVAR_DEFINE_AUTO( con_color_kill, "140 140 140", FCVAR_ARCHIVE, "color of the kills in the console" );
  
  static int g_codepage = 0;
  
-@@ -64,7 +73,7 @@ rgba_t g_color_table[8] =
+@@ -64,7 +75,7 @@ rgba_t g_color_table[8] =
  { 255,   0,   0, 255 },	// red
  {   0, 255,   0, 255 },	// green
  { 255, 255,   0, 255 },	// yellow
@@ -2160,7 +2162,23 @@ index c7b35c5..5df89f5 100644
  {   0, 255, 255, 255 },	// cyan
  { 255,   0, 255, 255 },	// magenta
  { 240, 180,  24, 255 },	// default color (can be changed by user)
-@@ -99,8 +108,26 @@ typedef struct con_lineinfo_s
+@@ -75,6 +86,7 @@ enum
+ 	CON_BUTTON_SELECT_ALL,
+ 	CON_BUTTON_COPY,
+ 	CON_BUTTON_PASTE,
++	CON_BUTTON_SUBMIT,	// DoD:OPS: window console only
+ 	CON_BUTTON_COUNT
+ };
+ 
+@@ -83,6 +95,7 @@ static const char *const con_buttons[CON_BUTTON_COUNT] =
+ 	"Select all",
+ 	"Copy",
+ 	"Paste",
++	"Submit",
+ };
+ 
+ typedef struct
+@@ -99,8 +112,26 @@ typedef struct con_lineinfo_s
  	size_t		length;
  	double		addtime;		// notify stuff
  	qboolean	wrapped;		// line was cut at console width, text continues on the next line
@@ -2187,7 +2205,19 @@ index c7b35c5..5df89f5 100644
  typedef struct history_line_s
  {
  	string buffer;
-@@ -186,6 +213,7 @@ static void Con_InvalidateFonts( void );
+@@ -176,6 +207,11 @@ typedef struct
+ 
+ 	wrect_t buttons[CON_BUTTON_COUNT];
+ 	int mouse_x, mouse_y;
++
++	// DoD:OPS: window console (con_style 1)
++	wrect_t win;		// outer rectangle
++	int win_drag;		// 0 nothing, 1 moved by the title, 2 sized by the corner
++	int grab_x, grab_y;
+ } console_t;
+ 
+ static console_t		con;
+@@ -186,6 +222,7 @@ static void Con_InvalidateFonts( void );
  
  static void Con_LoadHistory( con_history_t *self );
  static void Con_SaveHistory( con_history_t *self );
@@ -2195,7 +2225,7 @@ index c7b35c5..5df89f5 100644
  
  static qboolean Con_HasSelection( void )
  {
-@@ -469,13 +497,94 @@ Con_AddLine
+@@ -469,13 +506,94 @@ Con_AddLine
  Appends a given string as a new line to the console.
  ================
  */
@@ -2291,7 +2321,7 @@ index c7b35c5..5df89f5 100644
  	Con_FixTimes();
  	length++;	// reserve space for term
  
-@@ -496,6 +605,19 @@ static void Con_AddLine( const char *line, int length, qboolean newline )
+@@ -496,6 +614,19 @@ static void Con_AddLine( const char *line, int length, qboolean newline )
  		p->length = length;
  		p->addtime = cl.time;
  		p->wrapped = false;
@@ -2311,7 +2341,115 @@ index c7b35c5..5df89f5 100644
  	}
  	else
  	{
-@@ -897,6 +1019,15 @@ void Con_Init( void )
+@@ -523,6 +654,86 @@ static void Con_GetSafeArea( int lines, wrect_t *rc )
+ 	rc->bottom = Q_min( lines, refState.height - (int)( refState.height * host.window_insets[3] ));
+ }
+ 
++/*
++================
++Con_IsWindow
++
++DoD:OPS: the console as a window, as in the old Half-Life
++================
++*/
++static qboolean Con_IsWindow( void )
++{
++	return con_style.value != 0.0f && refState.width >= 400 && refState.height >= 300;
++}
++
++static int Con_TitleHeight( void )
++{
++	return ( con.curFont ? con.curFont->charHeight : 16 ) + 8;
++}
++
++/*
++================
++Con_WindowRect
++
++The outer rectangle of the window: from con_window, kept on the screen
++================
++*/
++static void Con_WindowRect( wrect_t *rc )
++{
++	int x = 0, y = 0, w = 0, h = 0;
++	const int minw = 320, minh = 200;
++
++	if( con.win_drag )
++	{
++		*rc = con.win;
++		return;
++	}
++
++	if( sscanf( con_window.string, "%d %d %d %d", &x, &y, &w, &h ) != 4 || w <= 0 || h <= 0 )
++	{
++		w = refState.width * 3 / 5;
++		h = refState.height * 2 / 3;
++		x = ( refState.width - w ) / 2;
++		y = ( refState.height - h ) / 2;
++	}
++
++	w = bound( minw, w, refState.width );
++	h = bound( minh, h, refState.height );
++	x = bound( 0, x, refState.width - w );
++	y = bound( 0, y, refState.height - h );
++
++	rc->left = x;
++	rc->top = y;
++	rc->right = x + w;
++	rc->bottom = y + h;
++	con.win = *rc;
++}
++
++/*
++================
++Con_GetConsoleArea
++
++Where the text, the input line and the buttons go: the screen, or the inside of the window
++================
++*/
++static void Con_GetConsoleArea( int lines, wrect_t *rc )
++{
++	if( Con_IsWindow( ))
++	{
++		const int ch = con.curFont ? con.curFont->charHeight : 16;
++		wrect_t win;
++
++		Con_WindowRect( &win );
++		rc->left = win.left + 8;
++		rc->right = win.right - 8;
++		rc->top = win.top + Con_TitleHeight() + 4 - ch; // the first line is drawn one line below the top
++		rc->bottom = win.bottom - 8 + ch;	// the input line sits two lines above the bottom
++		return;
++	}
++
++	Con_GetSafeArea( lines, rc );
++}
++
+ /*
+ ================
+ Con_LayoutButtons
+@@ -535,8 +746,10 @@ static void Con_LayoutButtons( const wrect_t *safe )
+ 	int right = safe->right - pad;
+ 	int top = safe->bottom - con.curFont->charHeight * 2;
+ 
++	memset( &con.buttons[CON_BUTTON_SUBMIT], 0, sizeof( con.buttons[CON_BUTTON_SUBMIT] ));
++
+ 	// right aligned on the input line
+-	for( int i = CON_BUTTON_COUNT - 1; i >= 0; i-- )
++	for( int i = Con_IsWindow() ? CON_BUTTON_COUNT - 1 : CON_BUTTON_SUBMIT - 1; i >= 0; i-- )
+ 	{
+ 		wrect_t *rc = &con.buttons[i];
+ 		int width;
+@@ -566,7 +779,7 @@ static void Con_CheckResize( void )
+ 		charWidth = con.curFont->charWidths['O'] - 1;
+ 
+ 	wrect_t safe;
+-	Con_GetSafeArea( refState.height, &safe );
++	Con_GetConsoleArea( refState.height, &safe );
+ 
+ 	int width = (( safe.right - safe.left ) / charWidth ) - 2;
+ 	if( !ref.initialized ) width = (640 / 5);
+@@ -897,6 +1110,17 @@ void Con_Init( void )
  	Cvar_RegisterVariable( &scr_drawversion );
  	Cvar_RegisterVariable( &con_oldfont );
  	Cvar_RegisterVariable( &con_showcompletion );
@@ -2323,11 +2461,13 @@ index c7b35c5..5df89f5 100644
 +	Cvar_RegisterVariable( &con_color_team );
 +	Cvar_RegisterVariable( &con_color_server );
 +	Cvar_RegisterVariable( &con_color_kill );
++	Cvar_RegisterVariable( &con_style );
++	Cvar_RegisterVariable( &con_window );
 +	Con_UpdateKindColors();
  
  	// init the console buffer
  	con.bufsize = CON_TEXTSIZE;
-@@ -943,6 +1074,80 @@ void Con_Shutdown( void )
+@@ -943,6 +1167,80 @@ void Con_Shutdown( void )
  	Con_SaveHistory( &con.history );
  }
  
@@ -2408,7 +2548,7 @@ index c7b35c5..5df89f5 100644
  /*
  ================
  Con_Print
-@@ -961,6 +1166,10 @@ void Con_Print( const char *txt )
+@@ -961,6 +1259,10 @@ void Con_Print( const char *txt )
  	static int  bufpos = 0;
  	static int  charpos = 0;
  
@@ -2419,7 +2559,7 @@ index c7b35c5..5df89f5 100644
  	qboolean norefresh = false;
  	int		c, mask = 0;
  
-@@ -968,6 +1177,37 @@ void Con_Print( const char *txt )
+@@ -968,6 +1270,37 @@ void Con_Print( const char *txt )
  	if( !con.initialized || !con.buffer )
  		return;
  
@@ -2457,7 +2597,7 @@ index c7b35c5..5df89f5 100644
  	if( txt[0] == 2 )
  	{
  		// go to colored text
-@@ -998,7 +1238,7 @@ void Con_Print( const char *txt )
+@@ -998,7 +1331,7 @@ void Con_Print( const char *txt )
  		case '\r':
  			if( txt[1] != '\n' )
  			{
@@ -2466,7 +2606,7 @@ index c7b35c5..5df89f5 100644
  				lastlength = CON_LINES_LAST().length;
  				cr_pending = true;
  				bufpos = 0;
-@@ -1006,8 +1246,12 @@ void Con_Print( const char *txt )
+@@ -1006,8 +1339,12 @@ void Con_Print( const char *txt )
  			}
  			break;
  		case '\n':
@@ -2481,7 +2621,7 @@ index c7b35c5..5df89f5 100644
  			bufpos = 0;
  			charpos = 0;
  			break;
-@@ -1032,8 +1276,9 @@ void Con_Print( const char *txt )
+@@ -1032,8 +1369,9 @@ void Con_Print( const char *txt )
  
  			if(( bufpos >= sizeof( buf ) - 1 ) || charpos >= ( con.linewidth - 1 ))
  			{
@@ -2492,7 +2632,7 @@ index c7b35c5..5df89f5 100644
  				lastlength = CON_LINES_LAST().length;
  				bufpos = 0;
  				charpos = 0;
-@@ -1042,6 +1287,12 @@ void Con_Print( const char *txt )
+@@ -1042,6 +1380,12 @@ void Con_Print( const char *txt )
  		}
  	}
  
@@ -2505,7 +2645,7 @@ index c7b35c5..5df89f5 100644
  	if( norefresh ) return;
  
  	// custom renderer cause problems while updates screen on-loading
-@@ -1049,7 +1300,7 @@ void Con_Print( const char *txt )
+@@ -1049,7 +1393,7 @@ void Con_Print( const char *txt )
  	{
  		if( bufpos != 0 )
  		{
@@ -2514,7 +2654,129 @@ index c7b35c5..5df89f5 100644
  			lastlength = 0;
  			bufpos = 0;
  			charpos = 0;
-@@ -1911,7 +2162,7 @@ void Key_Console( int key )
+@@ -1824,6 +2168,37 @@ void Con_MouseMove( int x, int y )
+ 	con.mouse_x = x;
+ 	con.mouse_y = y;
+ 
++	if( con.win_drag )
++	{
++		if( Key_IsDown( K_MOUSE1 ))
++		{
++			wrect_t *w = &con.win;
++			int dx = x - con.grab_x, dy = y - con.grab_y;
++
++			if( con.win_drag == 1 )
++			{
++				dx = bound( -w->left, dx, refState.width - w->right );
++				dy = bound( -w->top, dy, refState.height - w->bottom );
++				w->left += dx; w->right += dx;
++				w->top += dy; w->bottom += dy;
++			}
++			else
++			{
++				w->right = bound( w->left + 320, w->right + dx, refState.width );
++				w->bottom = bound( w->top + 200, w->bottom + dy, refState.height );
++			}
++			con.grab_x += dx;
++			con.grab_y += dy;
++		}
++		else
++		{
++			// released: keep the place for the next time
++			con.win_drag = 0;
++			Cvar_DirectSet( &con_window, va( "%d %d %d %d", con.win.left, con.win.top, con.win.right - con.win.left, con.win.bottom - con.win.top ));
++		}
++		return;
++	}
++
+ 	if( !con.sel.dragging )
+ 		return;
+ 
+@@ -1839,10 +2214,40 @@ Con_MouseClick
+ 
+ ================
+ */
++static void Con_SubmitInput( void );
++static void Con_KeyRest( int key );
++
+ static void Con_MouseClick( void )
+ {
++	if( Con_IsWindow( ))
++	{
++		const int x = con.mouse_x, y = con.mouse_y, th = Con_TitleHeight();
++		wrect_t w;
++
++		Con_WindowRect( &w );
++
++		// the close box, at the right of the title bar
++		if( x >= w.right - th && x < w.right && y >= w.top && y < w.top + th )
++		{
++			Con_ToggleConsole_f();
++			return;
++		}
++
++		// the corner sizes it, the title bar moves it
++		if(( x >= w.right - 14 && x < w.right && y >= w.bottom - 14 && y < w.bottom ) || ( x >= w.left && x < w.right && y >= w.top && y < w.top + th ))
++		{
++			con.win_drag = ( y >= w.bottom - 14 ) ? 2 : 1;
++			con.grab_x = x;
++			con.grab_y = y;
++			return;
++		}
++	}
++
+ 	switch( Con_ButtonAt( con.mouse_x, con.mouse_y ))
+ 	{
++	case CON_BUTTON_SUBMIT:
++		Con_SubmitInput();
++		return;
+ 	case CON_BUTTON_SELECT_ALL:
+ 		Con_SelectAll();
+ 		return;
+@@ -1872,6 +2277,9 @@ Key_Console
+ Handles history and console scrollback
+ ====================
+ */
++static void Con_KeyRest( int key );
++static void Con_SubmitInput( void );
++
+ void Key_Console( int key )
+ {
+ 	// exit the console by pressing MINUS on NSwitch
+@@ -1903,6 +2311,32 @@ void Key_Console( int key )
+ 
+ 	// enter or A finish the line
+ 	if( key == K_ENTER || key == K_KP_ENTER || key == K_A_BUTTON )
++	{
++		Con_SubmitInput();
++		return;
++	}
++
++	// command completion
++	if( key == K_TAB || key == K_L2_BUTTON || key == K_LTRIGGER )
++	{
++		Con_CompleteCommand( &con.input, true );
++		Con_Bottom();
++		Con_ClearField( &con.input_completion );
++		return;
++	}
++
++	Con_KeyRest( key );
++}
++
++/*
++====================
++Con_SubmitInput
++
++Runs the typed line: Enter, or the Submit button of the window
++====================
++*/
++static void Con_SubmitInput( void )
++{
+ 	{
+ 		// backslash text are commands, else chat
+ 		if( con.input.buffer[0] == '\\' || ( con.input.buffer[0] == '/' && con.input.buffer[1] != '/' ))
+@@ -1911,7 +2345,7 @@ void Key_Console( int key )
  		Cbuf_AddText( "\n" );
  
  		// echo to console
@@ -2523,7 +2785,58 @@ index c7b35c5..5df89f5 100644
  
  		// copy line to history buffer
  		// just in case, remove all CR and LF characters pushing it to the history
-@@ -2195,6 +2446,10 @@ void Con_DrawDebug( void )
+@@ -1928,18 +2362,18 @@ void Key_Console( int key )
+ 			// force an update, because the command may take some time
+ 			SCR_UpdateScreen ();
+ 		}
+-		return;
+ 	}
++}
+ 
+-	// command completion
+-	if( key == K_TAB || key == K_L2_BUTTON || key == K_LTRIGGER )
+-	{
+-		Con_CompleteCommand( &con.input, true );
+-		Con_Bottom();
+-		Con_ClearField( &con.input_completion );
+-		return;
+-	}
++/*
++====================
++Con_KeyRest
+ 
++The other keys of the console: history, scrollback, editing
++====================
++*/
++static void Con_KeyRest( int key )
++{
+ 	// command history (ctrl-p ctrl-n for unix style)
+ 	if(( key == K_MWHEELUP && Key_IsDown( K_SHIFT )) || ( key == K_UPARROW ) || (( Q_tolower(key) == 'p' ) && Key_IsDown( K_CTRL )))
+ 	{
+@@ -2115,7 +2549,21 @@ static void Con_DrawButtons( const wrect_t *safe )
+ 		if( i == CON_BUTTON_COPY && !Con_HasSelection( ))
+ 			color[3] = 96;
+ 
+-		ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top, 0, 0, 0, 160 );
++		if( rc->right <= rc->left )
++			continue;
++
++		if( Con_IsWindow( ))
++		{
++			// raised button of the old Half-Life
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top - 2, rc->right - rc->left, rc->bottom - rc->top + 4, 76, 88, 68, 255 );
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top - 2, rc->right - rc->left, 1, 136, 145, 128, 255 );
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top - 2, 1, rc->bottom - rc->top + 4, 136, 145, 128, 255 );
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->bottom + 1, rc->right - rc->left, 1, 40, 46, 34, 255 );
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->right - 1, rc->top - 2, 1, rc->bottom - rc->top + 4, 40, 46, 34, 255 );
++			color[0] = 216; color[1] = 222; color[2] = 211;
++		}
++		else
++			ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top, rc->right - rc->left, rc->bottom - rc->top, 0, 0, 0, 160 );
+ 		CL_DrawString( rc->left + con.curFont->charWidths[' '], rc->top, con_buttons[i], color, con.curFont, 0 );
+ 	}
+ }
+@@ -2195,6 +2643,10 @@ void Con_DrawDebug( void )
  	if( !host.allow_console || Con_BackgroundMapActive( ))
  		return;
  
@@ -2534,7 +2847,7 @@ index c7b35c5..5df89f5 100644
  	if( con.draw_notify && !Con_Visible( ))
  	{
  		if( Con_DrawDebugLines() == 0 )
-@@ -2218,7 +2473,8 @@ static void Con_DrawNotify( void )
+@@ -2218,7 +2670,8 @@ static void Con_DrawNotify( void )
  
  	int x = con.curFont->charWidths[' ']; // offset one space at left screen side
  
@@ -2544,7 +2857,7 @@ index c7b35c5..5df89f5 100644
  	{
  		for( int i = Q_max( 0, CON_LINES_COUNT - con.num_times ); i < CON_LINES_COUNT; i++ )
  		{
-@@ -2227,12 +2483,29 @@ static void Con_DrawNotify( void )
+@@ -2227,12 +2680,29 @@ static void Con_DrawNotify( void )
  			if( l->addtime < ( time - con_notifytime.value ))
  				continue;
  
@@ -2576,7 +2889,7 @@ index c7b35c5..5df89f5 100644
  	{
  		string	buf;
  		int	len;
-@@ -2270,8 +2543,26 @@ static int Con_DrawConsoleLine( const wrect_t *safe, int y, int lineno )
+@@ -2270,8 +2740,26 @@ static int Con_DrawConsoleLine( const wrect_t *safe, int y, int lineno )
  
  	if( y >= safe->top + con.curFont->charHeight )
  	{
@@ -2604,7 +2917,7 @@ index c7b35c5..5df89f5 100644
  
  		if( Con_SelectionRange( lineno, &from, &to ) && from < to )
  		{
-@@ -2281,7 +2572,7 @@ static int Con_DrawConsoleLine( const wrect_t *safe, int y, int lineno )
+@@ -2281,7 +2769,7 @@ static int Con_DrawConsoleLine( const wrect_t *safe, int y, int lineno )
  			ref.dllFuncs.FillRGBA( kRenderTransTexture, x + x1, y, x2 - x1, con.curFont->charHeight, 60, 100, 180, 160 );
  		}
  
@@ -2613,7 +2926,124 @@ index c7b35c5..5df89f5 100644
  	}
  
  	return con.curFont->charHeight;
-@@ -2391,6 +2682,21 @@ static void Con_DrawSolidConsole( int lines )
+@@ -2325,6 +2813,64 @@ Con_DrawConsole
+ Draws the console with the solid background
+ ================
+ */
++static void Con_Bevel( const wrect_t *rc, qboolean sunken )
++{
++	const int light[3] = { 136, 145, 128 }, dark[3] = { 40, 46, 34 };
++	const int *tl = sunken ? dark : light, *br = sunken ? light : dark;
++	const int w = rc->right - rc->left, h = rc->bottom - rc->top;
++
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top, w, 1, tl[0], tl[1], tl[2], 255 );
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->top, 1, h, tl[0], tl[1], tl[2], 255 );
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->left, rc->bottom - 1, w, 1, br[0], br[1], br[2], 255 );
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, rc->right - 1, rc->top, 1, h, br[0], br[1], br[2], 255 );
++}
++
++/*
++================
++Con_DrawWindow
++
++DoD:OPS: the frame of the window console, in the colors of the old Half-Life
++================
++*/
++static void Con_DrawWindow( void )
++{
++	const int th = Con_TitleHeight(), ch = con.curFont->charHeight;
++	rgba_t text = { 216, 222, 211, 255 };
++	wrect_t w, box;
++
++	Con_WindowRect( &w );
++
++	// nothing behind it outside of a game and of the menu
++	if( cls.state != ca_active && !UI_IsVisible( ))
++		ref.dllFuncs.FillRGBA( kRenderTransTexture, 0, 0, refState.width, refState.height, 0, 0, 0, 255 );
++
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, w.left, w.top, w.right - w.left, w.bottom - w.top, 76, 88, 68, 255 );
++	Con_Bevel( &w, false );
++
++	// title and close box
++	CL_DrawString( w.left + 8, w.top + 4, "Console", text, con.curFont, 0 );
++	CL_DrawString( w.right - th / 2 - con.curFont->charWidths['x'] / 2, w.top + 4, "x", text, con.curFont, 0 );
++
++	// the text, sunken
++	box.left = w.left + 6;
++	box.right = w.right - 6;
++	box.top = w.top + th;
++	box.bottom = w.bottom - 8 - ch - 6;
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, box.left, box.top, box.right - box.left, box.bottom - box.top, 62, 70, 55, 255 );
++	Con_Bevel( &box, true );
++
++	// the input line, sunken, up to the buttons
++	box.top = w.bottom - 8 - ch - 2;
++	box.bottom = w.bottom - 4;
++	box.right = ( con.buttons[0].right > con.buttons[0].left ? con.buttons[0].left : w.right - 6 ) - 4;
++	ref.dllFuncs.FillRGBA( kRenderTransTexture, box.left, box.top, box.right - box.left, box.bottom - box.top, 62, 70, 55, 255 );
++	Con_Bevel( &box, true );
++
++	// the corner that sizes it
++	for( int i = 0; i < 3; i++ )
++		ref.dllFuncs.FillRGBA( kRenderTransTexture, w.right - 4 - i * 4, w.bottom - 4 - ( 2 - i ) * 4, 2, 2, 136, 145, 128, 255 );
++}
++
+ static void Con_DrawSolidConsole( int lines )
+ {
+ 	int	x, y;
+@@ -2336,18 +2882,30 @@ static void Con_DrawSolidConsole( int lines )
+ 
+ 	if( lines <= 0 ) return;
+ 
+-	// draw the background
+ 	ref.dllFuncs.GL_SetRenderMode( kRenderNormal );
+ 	ref.dllFuncs.Color4ub( 255, 255, 255, 255 ); // to prevent grab color from screenfade
++
++	if( Con_IsWindow( ) && con.curFont && host.allow_console )
++	{
++		wrect_t area;
++
++		Con_GetConsoleArea( lines, &area );
++		Con_LayoutButtons( &area );
++		Con_DrawWindow();
++	}
++	else
++	{
++	// draw the background
+ 	if( refState.width * 3 / 4 < refState.height && lines >= refState.height )
+ 		ref.dllFuncs.R_DrawStretchPic( 0, lines - refState.height, refState.width, refState.height - refState.width * 3 / 4, 0, 0, 1, 1, R_GetBuiltinTexture( REF_BLACK_TEXTURE ));
+ 	ref.dllFuncs.R_DrawStretchPic( 0, lines - refState.width * 3 / 4, refState.width, refState.width * 3 / 4, 0, 0, 1, 1, con.background );
++	}
+ 
+ 	if( !con.curFont || !host.allow_console )
+ 		return; // nothing to draw
+ 
+ 	wrect_t safe;
+-	Con_GetSafeArea( lines, &safe );
++	Con_GetConsoleArea( lines, &safe );
+ 
+ 	// draw current version
+ 	memcpy( color, g_color_table[7], sizeof( color ));
+@@ -2364,7 +2922,8 @@ static void Con_DrawSolidConsole( int lines )
+ 	// the top of the screen might be hidden by the on-screen keyboard panning
+ 	Con_DrawString( start, safe.bottom - charH, curbuild, color );
+ #else
+-	Con_DrawString( start, safe.top, curbuild, color );
++	if( !Con_IsWindow( ))
++		Con_DrawString( start, safe.top, curbuild, color );
+ #endif
+ 
+ 	// draw the text
+@@ -2376,7 +2935,7 @@ static void Con_DrawSolidConsole( int lines )
+ 		int	lastline;
+ 
+ 		Con_LastVisibleLine( &lastline );
+-		y = ymax - con.curFont->charHeight;
++		y = ymax - con.curFont->charHeight - ( Con_IsWindow() ? 8 : 0 ); // DoD:OPS: above the input box of the window
+ 
+ 		if( con.backscroll )
+ 		{
+@@ -2391,6 +2950,21 @@ static void Con_DrawSolidConsole( int lines )
  
  		con.draw_lastline = lastline;
  		con.draw_x = safe.left + con.curFont->charWidths[' '];
@@ -2635,7 +3065,16 @@ index c7b35c5..5df89f5 100644
  		con.draw_y = y;
  		x = lastline;
  
-@@ -2500,6 +2806,10 @@ void Con_DrawVersion( void )
+@@ -2411,7 +2985,7 @@ static void Con_DrawSolidConsole( int lines )
+ 	Con_DrawInput( &safe );
+ 	Con_DrawButtons( &safe );
+ 
+-	y = lines - ( con.curFont->charHeight * 1.2f );
++	y = Con_IsWindow() ? 4 : lines - ( con.curFont->charHeight * 1.2f );
+ 	SCR_DrawFPS( Q_max( y, 4 )); // to avoid to hide fps counter
+ 
+ 	ref.dllFuncs.Color4ub( 255, 255, 255, 255 );
+@@ -2500,6 +3074,10 @@ void Con_DrawVersion( void )
  	if( !scr_drawversion.value )
  		return;
  
@@ -2646,6 +3085,37 @@ index c7b35c5..5df89f5 100644
  	if( cls.key_dest == key_menu )
  	{
  		Q_snprintf( curbuild, sizeof( curbuild ),
+@@ -2542,8 +3120,8 @@ static int Con_DestHeight( void )
+ 	if( !host.allow_console || cls.key_dest != key_console )
+ 		return 0; // none visible
+ 
+-	if( cls.state < ca_active || cl.first_frame )
+-		return refState.height;	// full screen
++	if( cls.state < ca_active || cl.first_frame || Con_IsWindow( ))
++		return refState.height;	// full screen, or the window
+ 
+ 	return refState.height >> 1;	// half screen
+ }
+@@ -2568,7 +3146,7 @@ qboolean Con_GetInputRect( int *x, int *y, int *w, int *h )
+ 			return false;
+ 
+ 		wrect_t safe;
+-		Con_GetSafeArea( lines, &safe );
++		Con_GetConsoleArea( lines, &safe );
+ 
+ 		*x = safe.left + con.curFont->charWidths[' '];
+ 		*y = safe.bottom - con.curFont->charHeight * 2;
+@@ -2615,6 +3193,10 @@ void Con_RunConsole( void )
+ 
+ 	float lines_per_frame = fabs( scr_conspeed.value ) * host.realframetime;
+ 
++	// the window opens and closes at once
++	if( Con_IsWindow( ))
++		lines_per_frame = refState.height;
++
+ 	if( con.showlines < con.vislines )
+ 	{
+ 		con.vislines -= lines_per_frame;
 diff --git a/engine/client/dll_int/cl_game.c b/engine/client/dll_int/cl_game.c
 index 495245d..7c8784f 100644
 --- a/engine/client/dll_int/cl_game.c
@@ -5163,6 +5633,38 @@ index 0000000..dcabdad
 +		SV_BroadcastPrintf( NULL, "Warmup: %d/%d players ready, the match starts when everyone is here.\n", ready, ranked.expected );
 +	}
 +}
+diff --git a/game_launch/game.rc b/game_launch/game.rc
+index 1d8bbcc..d03ef66 100644
+--- a/game_launch/game.rc
++++ b/game_launch/game.rc
+@@ -8,20 +8,20 @@
+ #define VER_PRODUCTVERSION_STR	"1.00"
+ 
+ #define VER_FILEFLAGSMASK	VS_FF_PRERELEASE | VS_FF_PATCHED
+-#define VER_FILEFLAGS		VS_FF_PRERELEASE
++#define VER_FILEFLAGS		0	// DoD:OPS: a release, not a prerelease
+ #define VER_FILEOS		VOS__WINDOWS32
+-#define VER_FILETYPE		VFT_DLL
++#define VER_FILETYPE		VFT_APP	// DoD:OPS: it is a program, not a DLL
+ #define VER_FILESUBTYPE		VFT2_UNKNOWN
+ 
+ #define VER_COMPANYNAME_STR	"Flying With Gauss"
+-#define VER_LEGALCOPYRIGHT_STR	"Flying With Gauss"
+-#define VER_PRODUCTNAME_STR	"Xash3D Launcher"
++#define VER_LEGALCOPYRIGHT_STR	"Xash3D FWGS by Flying With Gauss (GPL v3), DoD:OPS by supakops"
++#define VER_PRODUCTNAME_STR	"DoD:OPS"
+ 
+ #define VER_ANSICP
+ 
+-#define VER_FILEDESCRIPTION_STR		"Xash3D FWGS Launcher"
+-#define VER_ORIGINALFILENAME_STR	"xash.exe"
+-#define VER_INTERNALNAME_STR		"xash"
++#define VER_FILEDESCRIPTION_STR		"DoD:OPS game (Xash3D FWGS engine)"
++#define VER_ORIGINALFILENAME_STR	"xash3d.exe"
++#define VER_INTERNALNAME_STR		"xash3d"
+ 
+ #include <common.ver>
+ 
 diff --git a/game_launch/icon-xash-material.ico b/game_launch/icon-xash-material.ico
 index 27b7d5db7c10e18805dd4774043b6f917ed38d3a..aba1dbbde332f3b8d9c51389dd27323e30cf54a8 100644
 GIT binary patch
@@ -6786,10 +7288,88 @@ index 9163182..5a344bd 100644
  CVAR_DEFINE_AUTO( gl_texture_nearest, "0", FCVAR_GLCONFIG, "disable texture filter" );
  CVAR_DEFINE_AUTO( gl_lightmap_nearest, "0", FCVAR_GLCONFIG, "disable lightmap filter" );
 diff --git a/ref/gl/gl_rmain.c b/ref/gl/gl_rmain.c
-index 93b2f55..1133e57 100644
+index 93b2f55..a6f5045 100644
 --- a/ref/gl/gl_rmain.c
 +++ b/ref/gl/gl_rmain.c
-@@ -342,7 +342,7 @@ R_GetFarClip
+@@ -25,20 +25,6 @@ GNU General Public License for more details.
+ float		gldepthmin, gldepthmax;
+ ref_instance_t	RI;
+ 
+-static int R_RankForRenderMode( int rendermode )
+-{
+-	switch( rendermode )
+-	{
+-	case kRenderTransTexture:
+-		return 1;	// draw second
+-	case kRenderTransAdd:
+-		return 2;	// draw third
+-	case kRenderGlow:
+-		return 3;	// must be last!
+-	}
+-	return 0;
+-}
+-
+ void R_AllowFog( qboolean allowed )
+ {
+ 	if( allowed )
+@@ -76,56 +62,6 @@ qboolean R_OpaqueEntity( cl_entity_t *ent )
+ 	return false;
+ }
+ 
+-/*
+-===============
+-R_TransEntityCompare
+-
+-Sorting translucent entities by rendermode then by distance
+-===============
+-*/
+-static int R_TransEntityCompare( const void *a, const void *b )
+-{
+-	cl_entity_t *ent1 = *(cl_entity_t **)a;
+-	cl_entity_t *ent2 = *(cl_entity_t **)b;
+-	int rendermode1 = R_GetEntityRenderMode( ent1 );
+-	int rendermode2 = R_GetEntityRenderMode( ent2 );
+-
+-	vec3_t vecLen, org;
+-	float dist1, dist2;
+-
+-	// sort by distance
+-	if( ent1->model->type != mod_brush || rendermode1 != kRenderTransAlpha )
+-	{
+-		VectorAverage( ent1->model->mins, ent1->model->maxs, org );
+-		VectorAdd( ent1->origin, org, org );
+-		VectorSubtract( RI.rvp.vieworigin, org, vecLen );
+-		dist1 = DotProduct( vecLen, vecLen );
+-	}
+-	else dist1 = 1000000000;
+-
+-	if( ent2->model->type != mod_brush || rendermode2 != kRenderTransAlpha )
+-	{
+-		VectorAverage( ent2->model->mins, ent2->model->maxs, org );
+-		VectorAdd( ent2->origin, org, org );
+-		VectorSubtract( RI.rvp.vieworigin, org, vecLen );
+-		dist2 = DotProduct( vecLen, vecLen );
+-	}
+-	else dist2 = 1000000000;
+-
+-	if( dist1 > dist2 )
+-		return -1;
+-	if( dist1 < dist2 )
+-		return 1;
+-
+-	// then sort by rendermode
+-	if( R_RankForRenderMode( rendermode1 ) > R_RankForRenderMode( rendermode2 ))
+-		return 1;
+-	if( R_RankForRenderMode( rendermode1 ) < R_RankForRenderMode( rendermode2 ))
+-		return -1;
+-
+-	return 0;
+-}
+-
+ /*
+ ===============
+ R_WorldToScreen
+@@ -342,7 +278,7 @@ R_GetFarClip
  static float R_GetFarClip( void )
  {
  	if( WORLDMODEL && FBitSet( RI.rvp.flags, RF_DRAW_WORLD ))
@@ -6798,6 +7378,69 @@ index 93b2f55..1133e57 100644
  	return 2048.0f;
  }
  
+@@ -513,6 +449,51 @@ void R_FindViewLeaf( void )
+ 	RI.viewleaf = gEngfuncs.Mod_PointInLeaf( RI.rvp.vieworigin, WORLDMODEL->nodes, WORLDMODEL );
+ }
+ 
++/*
++===============
++R_SortTransEntities
++
++DoD:OPS: as in GoldSrc, from the farthest to the nearest, and the entities at the same distance keep the
++order they were added in. qsort is not stable and Xash also ordered those by render mode: the layers of
++models that server plugins put at the same place (additive sky...) were drawn in another order.
++===============
++*/
++static void R_SortTransEntities( void )
++{
++	static float dist[MAX_VISIBLE_PACKET];
++	cl_entity_t **ents = tr.draw_list->trans_entities;
++	const int count = tr.draw_list->num_trans_entities;
++
++	for( int i = 0; i < count; i++ )
++	{
++		cl_entity_t *ent = ents[i];
++		vec3_t org, vecLen;
++		float d;
++
++		if( !ent->model )
++			d = 0.0f;
++		else if( ent->model->type != mod_brush || R_GetEntityRenderMode( ent ) != kRenderTransAlpha )
++		{
++			VectorAverage( ent->model->mins, ent->model->maxs, org );
++			VectorAdd( ent->origin, org, org );
++			VectorSubtract( RI.rvp.vieworigin, org, vecLen );
++			d = DotProduct( vecLen, vecLen );
++		}
++		else d = 1000000000;
++
++		// insertion: the ones nearer than this one go after it, the ones at the same distance stay before
++		int j = i;
++		while( j > 0 && dist[j - 1] < d )
++		{
++			ents[j] = ents[j - 1];
++			dist[j] = dist[j - 1];
++			j--;
++		}
++		ents[j] = ent;
++		dist[j] = d;
++	}
++}
++
+ /*
+ ===============
+ R_SetupFrame
+@@ -528,8 +509,8 @@ static void R_SetupFrame( void )
+ 
+ 	if( !gl_nosort.value )
+ 	{
+-		// sort translucents entities by rendermode and distance
+-		qsort( tr.draw_list->trans_entities, tr.draw_list->num_trans_entities, sizeof( cl_entity_t* ), R_TransEntityCompare );
++		// sort translucents entities by distance
++		R_SortTransEntities();
+ 	}
+ 
+ 	// current viewleaf
 diff --git a/ref/gl/gl_studio.c b/ref/gl/gl_studio.c
 index 39873fb..85bf7e4 100644
 --- a/ref/gl/gl_studio.c

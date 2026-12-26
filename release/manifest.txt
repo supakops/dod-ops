@@ -1,24 +1,37 @@
 dodops-manifest 1
-version 0.1.8
+version 0.1.9
 base files/
 launcher c34893c2e0759192d9f6ec3698443440acb893772ae06ac1bda035cd1e4cd5bf 321536 DODOPS.exe
-file 3bcb18f833dcdbc92ae77d183a56f8322fcb58ce510d49800fb874a3e46055b9 1338880 SDL2.dll
-file ce0fafad8a8ebbc6bf82cb21437cc4e1f2c5aafeff32d415205e7efc95a3ec57 1358848 dod/cl_dlls/client.dll
-file ba95bf32163971e1c34298dd7801fa3b12270cefa88e965d44c56896ea490eec 656384 dod/cl_dlls/menu.dll
-file 79d1099dfd0bf2ed8a9f9b0f627d20046eb5bbd9efeb5f2678cfb65f0dc93b30 1169408 dod/dlls/dod.dll
-file c086f222403262b1ebe58a4eea11a11ca10d67f51c5416d2f5dffaf76615f15d 1389056 dod/dlls/yapb.dll
+file f9fda326070f9077a9bb4e75ab8d049a5f96b99fd28a4d9a64c0501c05b47537 1338880 SDL2.dll
+file 0043be008c18955252333fe118af6adae8fc7dcdfde492faccaea1504aa52044 1358848 dod/cl_dlls/client.dll
+file 1663d466ba8e228a23061a77b85ae8470e54efc268c5465216052abba71176e1 656384 dod/cl_dlls/menu.dll
+file 79239617fac2964334d3c2568414dd99f0b36d82a8c3e3d233a191371702cecf 1169408 dod/dlls/dod.dll
+file 5c6490361988011528b53adc8088ca4bd2e7d37018962c71cfb1a47568fed212 1389056 dod/dlls/yapb.dll
 file da8d3a87626bd7c54ba21c395f7e2921ec56898db2a9d628281ee6dc66a03283 16402 dod/dodops_icon.tga
-file 81c4a8a1c1fd2b33405a2eee34089e882feb1a9a8a401fb4d1835c8235e950cb 3842937 dod/extras.pk3
-file f7e8e3e43272fb391daaa3fee6a289b060c0396fd36b3579d8cfaa3182a90e35 23563 dod/resource/dodops_french.txt
-file b8dc29572b4f9a0cc5f251d2b99a753895d888140ccc6105841dc928c902b30a 747520 filesystem_stdio.dll
-file ba95bf32163971e1c34298dd7801fa3b12270cefa88e965d44c56896ea490eec 656384 menu.dll
-file b959a898fcc0e024427eb37106fb58f6d4dd20064347ee53f5897eacf2177fe7 1102336 ref_gl.dll
-file cf97e74b50da1d8d6ad122410f5d04ad06bfac8e0ca93a94234c577614eb3ede 256000 steam-broker.exe
+file ae79d60e8979bb7e2c4dbf8a8f22bb18df8010a36be180c5a28d6ccd6698d64f 3842937 dod/extras.pk3
+file 5566ff0880eca13ffde0eb3c47d2410f053e8596e9ca5cfed1293c9f7fdd6bbf 23669 dod/resource/dodops_french.txt
+file a9ebd3ecda74d5a20580a0724c627ab6731b3d0970912e82ed4757980b7769a3 747520 filesystem_stdio.dll
+file 30084b120ebc8f21f5af49ca691049182cfe07526a35f9c75b4cab4076d278fe 1094 licenses/DoDOPS-launcher-MIT.txt
+file 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903 35147 licenses/GPL-3.0.txt
+file ab337f118ebe48c287e9428498133f22f835bd3898cf338eed7dfa5721f5c8e2 2074 licenses/HL1-SDK-LICENSE.txt
+file 691ba80f89d84f87ddcca59c3a28def8ee3d918c60686a3d1c729287bfe49e0a 1200 licenses/README.txt
+file 6b0382b16279f26ff69014300541967a356a666eb0b91b422f6862f6b7dad17e 1211 licenses/YaPB-UNLICENSE.txt
+file 178e83395065a25ba18e255f0f4544fa95e1616f83207b5b5a6748d8d5d1af94 1575 licenses/freevgui-LICENSE.txt
+file 198548369bc237ec36f881b10421247d227f88a5914b68cd6dfc56283e218f53 54180 licenses/third-party.txt
+file 1663d466ba8e228a23061a77b85ae8470e54efc268c5465216052abba71176e1 656384 menu.dll
+file dcd383e2ca3c16b48bf0da8d3c6358cff053e9037e30fb37744f89a937b22789 1102336 ref_gl.dll
+file c0b72a104c531bb9925645e839f2c6e4a9cefe8f4e685ac1527b730089d5a4bd 256000 steam-broker.exe
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ab4691529010b971aefefb5d4040e943f96992c964948002b9935858d241186 1700703 valve/extras.pk3
-file 40f04d48344ed91f8a4d2e57f1b82ee80f3c69f22fa944c9869184e50db29766 980480 vgui.dll
-file 86f8039c68a7e47cdaf193b6950153384957ed4ab6c7f32c39c28372fc52d815 3996160 xash.dll
-file af438df2e8d71059100517ba5ae7edf16f565c1f9899e6882f347b8ee3871148 570368 xash3d.exe
+file ecb7cd5ddd6f420b955ec7912eee304dc782565a392f1c48891800842395eaf8 980480 vgui.dll
+file 12783e6b8a29301cc3c994242b8e7b729d5f441d4714e0edd6cf8f8346b11fb4 4000768 xash.dll
+file 392d003ac0eb32c78699e5e260b85adc429c342a744d2c5d0afd34e3ec65df2b 570880 xash3d.exe
+note # 0.1.9
+note Console: An option to show it in a window, as in the old Half-Life. You can move it by its title and resize it by its corner. It is in the game options.
+note Weapon: It is only hidden with a scope or the binoculars. Server plugins can change your FOV without hiding it.
+note Visibility: In games hosted with DoD:OPS, doors and flags no longer disappear when you crouch or go prone behind a low wall.
+note Rendering: Transparent models at the same distance are drawn in the same order as in the original game. Some server plugins stack them, for a sky for example.
+note Files: The license texts come with the game, in the licenses folder. The game files are better described for antivirus software.
 note # 0.1.8
 note Create server: A switch turns the bots on or off. Their settings only show when it is on.
 note Demos: Your own shots and footsteps are now recorded. Demos recorded before this version stay without them.
@@ -67,6 +80,12 @@ note First version: Day of Defeat on a recent engine, with a new menu in English
 note HUD: The original one, or a custom one with your own color and opacity.
 note Crosshair: Size, gap, color, and a code to share it.
 note Bots: On the maps of the game, with their number and level in Create server.
+notefr # 0.1.9
+notefr Console : Une option pour l'afficher dans une fenêtre, comme dans l'ancien Half-Life. Vous pouvez la déplacer par son titre et l'agrandir par son coin. Elle est dans les options du jeu.
+notefr Arme : Elle n'est plus cachée qu'avec une lunette ou les jumelles. Les plugins des serveurs peuvent changer votre champ de vision sans la faire disparaître.
+notefr Visibilité : Dans les parties hébergées avec DoD:OPS, les portes et les drapeaux ne disparaissent plus quand vous vous accroupissez ou vous couchez derrière un muret.
+notefr Rendu : Les modèles transparents à la même distance sont dessinés dans le même ordre que dans le jeu d'origine. Certains plugins de serveur les superposent, pour un ciel par exemple.
+notefr Fichiers : Les textes des licences sont livrés avec le jeu, dans le dossier licenses. Les fichiers du jeu sont mieux décrits pour les antivirus.
 notefr # 0.1.8
 notefr Créer un serveur : Un interrupteur active ou désactive les bots. Leurs réglages ne s'affichent que s'il est activé.
 notefr Démos : Vos propres tirs et bruits de pas sont maintenant enregistrés. Les démos enregistrées avant cette version restent sans ces sons.

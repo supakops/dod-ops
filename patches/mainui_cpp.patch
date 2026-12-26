@@ -954,10 +954,10 @@ index 6760f6a..d6b4daf 100644
  {
 diff --git a/lang/dodops_french.txt b/lang/dodops_french.txt
 new file mode 100644
-index 0000000..ef06f55
+index 0000000..74d2be4
 --- /dev/null
 +++ b/lang/dodops_french.txt
-@@ -0,0 +1,563 @@
+@@ -0,0 +1,564 @@
 +"lang"
 +{
 +"Language" "French"
@@ -1386,6 +1386,7 @@ index 0000000..ef06f55
 +"Show the time of the messages [hh:mm]"	"Afficher l'heure des messages [hh:mm]"
 +"Show the kills in the console"	"Afficher les éliminations dans la console"
 +"Console text size"	"Taille du texte de la console"
++"Console in a window, as in the old Half-Life"	"Console dans une fenêtre, comme dans l'ancien Half-Life"
 +"View a list of Day of Defeat game servers and join the one of your choice."	"Voir la liste des serveurs Day of Defeat et rejoindre celui de votre choix."
 +"Set up a Day of Defeat game on a local area network."	"Créer une partie Day of Defeat en réseau local."
 +"WHAT'S NEW IN %s %s"	"NOUVEAUTÉS DE %s %s"
@@ -4315,10 +4316,10 @@ index 0000000..4a926d5
 +
 +#endif
 diff --git a/menus/GameOptions.cpp b/menus/GameOptions.cpp
-index 202e98b..844e844 100644
+index 202e98b..22e207f 100644
 --- a/menus/GameOptions.cpp
 +++ b/menus/GameOptions.cpp
-@@ -19,187 +19,151 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
+@@ -19,187 +19,152 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
  */
  
  #include "Framework.h"
@@ -4451,6 +4452,7 @@ index 202e98b..844e844 100644
 +
 +	// CS:OPS: readable console (engine: kind of each line, colors, margin bar, time)
 +	list.AddHeader( "Console" );
++	list.AddToggle( "Console in a window, as in the old Half-Life", "con_style", false );
 +	list.AddToggle( "Colors by message kind (chat, server, commands...)", "con_kindcolors", true );
 +	list.AddToggle( "Show the time of the messages [hh:mm]", "con_timestamps", false );
 +	list.AddToggle( "Show the kills in the console", "con_showkills", true );

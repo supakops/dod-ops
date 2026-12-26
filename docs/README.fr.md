@@ -27,4 +27,13 @@ Le lanceur se met à jour, et met le jeu à jour, à chaque démarrage. Si un fi
 
 Les matchs classés ne sont pas encore disponibles.
 
-Code source, licences et crédits : voir le [README en anglais](../README.md#credits).
+## Serveurs et plugins
+
+DoD:OPS tourne sur le moteur Xash3D FWGS, pas sur GoldSrc. Ce que ça change pour les admins de serveurs :
+
+- **Rejoindre un serveur HLDS classique** (Steam, ReHLDS) : Metamod et AMX Mod X tournent sur le serveur, les plugins marchent comme d'habitude. Seul ce que le jeu dessine à l'écran du joueur peut différer du client d'origine.
+- **Parties hébergées avec DoD:OPS** (Créer un serveur) : le serveur est Xash3D FWGS en 32 bits. Metamod-R et AMX Mod X se chargent sous Windows, mais les modules qui ont besoin de ReHLDS, comme ReAPI, ne marchent pas. Pour les serveurs 64 bits et ARM, voir [metamod-fwgs](https://github.com/FWGS/metamod-fwgs).
+
+Signalez un plugin qui se comporte autrement avec DoD:OPS sur le Discord ou dans une [issue](https://github.com/supakops/dod-ops/issues), si possible avec une courte vidéo.
+
+Code source, licences et crédits : voir le [README en anglais](../README.md#credits). Les textes des licences sont livrés avec le jeu, dans le dossier `licenses`.

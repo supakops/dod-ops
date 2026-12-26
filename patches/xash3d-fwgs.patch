@@ -5633,6 +5633,68 @@ index 0000000..dcabdad
 +		SV_BroadcastPrintf( NULL, "Warmup: %d/%d players ready, the match starts when everyone is here.\n", ready, ranked.expected );
 +	}
 +}
+diff --git a/engine/server/sv_world.c b/engine/server/sv_world.c
+index dbbb19a..140b3b8 100644
+--- a/engine/server/sv_world.c
++++ b/engine/server/sv_world.c
+@@ -578,7 +578,7 @@ SV_FindTouchedLeafs
+ 
+ ===============
+ */
+-static void SV_FindTouchedLeafs( edict_t *ent, model_t *mod, mnode_t *node, int *headnode )
++static void SV_FindTouchedLeafs( edict_t *ent, model_t *mod, mnode_t *node, int *headnode, const vec3_t mins, const vec3_t maxs )
+ {
+ 	int	sides;
+ 
+@@ -607,16 +607,16 @@ static void SV_FindTouchedLeafs( edict_t *ent, model_t *mod, mnode_t *node, int
+ 	}
+ 
+ 	// NODE_MIXED
+-	sides = BOX_ON_PLANE_SIDE( ent->v.absmin, ent->v.absmax, node->plane );
++	sides = BOX_ON_PLANE_SIDE( mins, maxs, node->plane );
+ 
+ 	if(( sides == 3 ) && ( *headnode == -1 ))
+ 		*headnode = node - mod->nodes;
+ 
+ 	// recurse down the contacted sides
+ 	if( sides & 1 )
+-		SV_FindTouchedLeafs( ent, mod, node_child( node, 0, mod ), headnode );
++		SV_FindTouchedLeafs( ent, mod, node_child( node, 0, mod ), headnode, mins, maxs );
+ 	if( sides & 2 )
+-		SV_FindTouchedLeafs( ent, mod, node_child( node, 1, mod ), headnode );
++		SV_FindTouchedLeafs( ent, mod, node_child( node, 1, mod ), headnode, mins, maxs );
+ }
+ 
+ /*
+@@ -650,7 +650,27 @@ void GAME_EXPORT SV_LinkEdict( edict_t *ent, qboolean touch_triggers )
+ 		ent->headnode = -1;
+ 
+ 		if( ent->v.modelindex )
+-			SV_FindTouchedLeafs( ent, sv.worldmodel, sv.worldmodel->nodes, &headnode );
++		{
++			vec3_t	vismins, vismaxs;
++			model_t	*mod = SV_ModelHandle( ent->v.modelindex );
++
++			VectorCopy( ent->v.absmin, vismins );
++			VectorCopy( ent->v.absmax, vismaxs );
++
++			// DoD:OPS: a studio model often has no size (a flag on its pole has a point at the foot of the pole).
++			// For the visibility only, it covers the whole model: else a player who sees the flag over a wall
++			// does not get it when the foot of the pole is hidden. Physics keep the size the game gave.
++			if( mod && mod->type == mod_studio && mod->radius > 0.0f && SV_EdictNum( svs.maxclients ) < ent )
++			{
++				for( int i = 0; i < 3; i++ )
++				{
++					vismins[i] = Q_min( vismins[i], ent->v.origin[i] - mod->radius );
++					vismaxs[i] = Q_max( vismaxs[i], ent->v.origin[i] + mod->radius );
++				}
++			}
++
++			SV_FindTouchedLeafs( ent, sv.worldmodel, sv.worldmodel->nodes, &headnode, vismins, vismaxs );
++		}
+ 
+ 		if( ent->num_leafs > MAX_ENT_LEAFS( FBitSet( sv.worldmodel->flags, MODEL_QBSP2 )))
+ 		{
 diff --git a/game_launch/game.rc b/game_launch/game.rc
 index 1d8bbcc..d03ef66 100644
 --- a/game_launch/game.rc

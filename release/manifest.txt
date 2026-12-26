@@ -1,5 +1,5 @@
 dodops-manifest 1
-version 0.1.9
+version 0.1.9b
 base files/
 launcher c34893c2e0759192d9f6ec3698443440acb893772ae06ac1bda035cd1e4cd5bf 321536 DODOPS.exe
 file f9fda326070f9077a9bb4e75ab8d049a5f96b99fd28a4d9a64c0501c05b47537 1338880 SDL2.dll
@@ -24,7 +24,7 @@ file c0b72a104c531bb9925645e839f2c6e4a9cefe8f4e685ac1527b730089d5a4bd 256000 ste
 file eb17909a76668cf9ae0b92a618a34a50f6c73d3a6787cb4dd8ce36a8b10bfb75 317080 steam_api64.dll
 file 5ab4691529010b971aefefb5d4040e943f96992c964948002b9935858d241186 1700703 valve/extras.pk3
 file ecb7cd5ddd6f420b955ec7912eee304dc782565a392f1c48891800842395eaf8 980480 vgui.dll
-file 12783e6b8a29301cc3c994242b8e7b729d5f441d4714e0edd6cf8f8346b11fb4 4000768 xash.dll
+file 9e1abb496ec881c694691ad84832114e13c008019d071a529cacff0ca3cb76bc 4000768 xash.dll
 file 392d003ac0eb32c78699e5e260b85adc429c342a744d2c5d0afd34e3ec65df2b 570880 xash3d.exe
 note # 0.1.9
 note Console: An option to show it in a window, as in the old Half-Life. You can move it by its title and resize it by its corner. It is in the game options.
